@@ -12,7 +12,8 @@ UTC = dt.timezone.utc; JST = dt.timezone(dt.timedelta(hours=9))
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
 MAIN = {"日経平均": "^N225", "TOPIX": "1306.T", "USD-JPY": "JPY=X", "EUR-JPY": "EURJPY=X", "CNY-JPY": "CNYJPY=X",
         "BTC-JPY": "BTC-JPY", "WTI原油": "CL=F", "金": "GC=F", "ダウ平均": "^DJI", "NASDAQ": "^IXIC"}
-AUX = ["NIY=F", "YM=F", "NQ=F", "^SOX", "^VIX", "^VXN", "^GVZ", "^OVX", "DX-Y.NYB", "^TNX"]
+AUX = ["NIY=F", "YM=F", "NQ=F", "^SOX", "^VIX", "^VXN", "^GVZ", "^OVX", "DX-Y.NYB", "^TNX",
+       "ES=F", "ZN=F"]   # ES=F・ZN=F: 東京の大引け後の VIX・米10年金利の変化を推定する24時間の代理（2026/12/08 追加）
 IVMAP = {"^DJI": "^VIX", "^IXIC": "^VXN", "GC=F": "^GVZ", "CL=F": "^OVX", "1306.T": "^VIX"}
 FX = {"JPY=X", "EURJPY=X", "CNYJPY=X"}
 

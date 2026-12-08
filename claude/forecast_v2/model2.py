@@ -6,12 +6,48 @@ config.json の例:
  "tokyo_holidays": ["2026-11-23"],           # 東京の休場日（祝日）
  "us_holidays": ["2026-11-26"],              # 米国の休場日
  "topix_prev_close": 3901.37}                # 前日のTOPIX終値（任意。未指定なら1306.Tの騰落率で代用）
+2026/12/08 修正: 日経平均・TOPIXのARXに入れる米国変数を tokyo_us_inputs() で作る。
+  引けた米国立会は実現した日次変化、引けていない分は「東京の大引け（取引中は現在）と最後の米国引けの遅い方」からの
+  先物・ドル指数・金利・VIXの変化（金利は ZN=F、VIX は ES=F の変化 × β で推定）。東京の閉場中の基準値は公式の終値。修正前は米国の引けからの先物の変化だけを使っていたため、
+  (a) 東京の取引時間中の動き（東京の終値に織り込み済み）を二重に数える、(b) 米国の取引中は米国変数が0になる、
+  (c) 翌朝の実行で前夜の米国の実現リターンが入らない、という問題があった。
 """
 import json, sys, datetime as dt, numpy as np, pandas as pd
+from zoneinfo import ZoneInfo
 from fclib import *
 
 def bdays(a, b, hol):   # a<d<=b の営業日数（土日・休場日を除く）
     d = pd.bdate_range(a + pd.Timedelta(days=1), b); return [x for x in d if x.strftime("%Y-%m-%d") not in hol]
+
+NYZ = ZoneInfo("America/New_York")
+def us_close_utc(d):    # 米国日付 d の現物引け（16:00 ET）
+    return dt.datetime(d.year, d.month, d.day, 16, 0, tzinfo=NYZ).astimezone(UTC)
+
+def tokyo_us_inputs(data, now, t0, t1, t_ref_jp, beta_sox):
+    """東京のセッション t1 に効く米国変数（ARXの推定と同じく、t0 <= U < t1 の米国日 U の変化の合計）。
+    引けた立会は実現値、引けていない分は t_ref（東京の基準時刻と最後の米国引けの遅い方）からの変化で推定する。"""
+    fac = us_factors(data, None)
+    done = [U for U in fac.index if t0 <= U < t1 and us_close_utc(U) <= now]
+    realized = fac.loc[done, ARX_X[1:]].sum() if done else pd.Series(0.0, index=ARX_X[1:])
+    last_us_close = max(us_close_utc(U) for U in fac.index if us_close_utc(U) <= now)
+    t_ref = max(t_ref_jp, last_us_close)
+    def rel(t):
+        if t not in data.D: return 0.0
+        a = data.at(t, t_ref); return float(np.log(data.last(t)[0] / a)) if a else 0.0
+    # ^TNX は米国の時間帯、^VIX は 17:15 JST 以降しか値が出ず、東京の大引け時点の値は前日の米国の引け値のまま。
+    # そのため、24時間取引の米10年国債先物（ZN=F）と S&P500 先物（ES=F）の変化に β を掛けて推定する。
+    def beta(y, x):
+        if x not in data.D: return 0.0
+        d = pd.DataFrame({"y": y, "x": lr(data.daily(x)["close"])}).dropna().tail(500)
+        return float((d.y * d.x).sum() / (d.x ** 2).sum())
+    b_tnx = beta(data.daily("^TNX")["close"].diff(), "ZN=F"); b_vix = beta(data.daily("^VIX")["close"].diff(), "ES=F")
+    live = {"dji": rel("YM=F"), "ixic": rel("NQ=F"), "sox": beta_sox * rel("NQ=F"),
+            "dxy": rel("DX-Y.NYB"), "tnx": b_tnx * rel("ZN=F"), "vix": b_vix * rel("ES=F")}
+    x = {k: float(realized[k]) + live[k] for k in live}
+    info = dict(t0=t0.strftime("%Y-%m-%d"), t1=t1.strftime("%Y-%m-%d"), us_done=[U.strftime("%Y-%m-%d") for U in done],
+                t_ref_jst=t_ref.astimezone(JST).strftime("%m/%d %H:%M"), beta_tnx_zn=b_tnx, beta_vix_es=b_vix,
+                realized={k: float(realized[k]) for k in live}, live=live, x=x)
+    return x, info
 
 def run(cfg, data):
     now = data.now; nowj = now.astimezone(JST); D = pd.Timestamp(cfg["target"])
@@ -33,6 +69,8 @@ def run(cfg, data):
     # 今日の東京終値が確定していれば、その日までを学習に使う
     last_close_day = data.daily("^N225").index[data.daily("^N225").index <= upto].max()
     sessions = bdays(today if status_tokyo != "取引前" else today - pd.Timedelta(days=1), D, thol)   # 今日より後の東京営業日
+    if status_tokyo != "取引中" and nk_t.astimezone(JST).date() <= last_close_day.date():
+        nk_now = float(data.daily("^N225")["close"][last_close_day])   # 閉場中は公式の終値（前日分の5分足は15:25の足で終わることがある）
     # 米国の引け後に分かっている情報（先物・ドル指数・金利の変化）
     # 直近の米国現物引け時刻（16:00ET＝21:00Z、夏時間は20:00Z）を5分足から推定
     dj = data.D["^DJI"]["m5"]; ts = [a for a, c in zip(dj["timestamp"], dj["indicators"]["quote"][0]["close"]) if c]
@@ -44,9 +82,16 @@ def run(cfg, data):
            "DXY": move("DX-Y.NYB"), "TNX": (data.last("^TNX")[0] - data.at("^TNX", us_close)) if not us_trading else 0.0}
     M = aligned_returns(data, upto)
     beta_sox = float(np.polyfit(M["NASDAQ"], M["SOX"], 1)[0])
-    x_known = {"dji": np.log1p(fut["YM=F"]), "ixic": np.log1p(fut["NQ=F"]), "sox": beta_sox * np.log1p(fut["NQ=F"]),
-               "dxy": np.log1p(fut["DXY"]), "tnx": fut["TNX"], "vix": 0.0}
-    out["known_overnight"] = {**fut, "beta_sox": beta_sox, "us_trading": us_trading}
+    # 東京のARXに入れる米国変数（2026/12/08 修正）
+    #   t0 = 直近の東京セッション（取引中なら今日）、t1 = 次の東京セッション
+    #   (1) t0 <= U < t1 の米国立会のうち引けたもの → 実現した日次変化（ARXの推定と同じ定義）
+    #   (2) まだ引けていない分 → 基準時刻から現在までの先物・ドル指数・金利・VIXの変化
+    #       基準時刻 = 東京の基準価格の時刻（大引け、取引中なら現在）と、最後の米国引けの遅い方
+    #       （東京の大引けまでの動きは東京の終値に織り込み済みなので入れない）
+    t0 = today if status_tokyo == "取引中" else last_close_day
+    t_ref_jp = now if status_tokyo == "取引中" else dt.datetime(t0.year, t0.month, t0.day, 15, 30, tzinfo=JST).astimezone(UTC)
+    x_known, x_info = tokyo_us_inputs(data, now, t0, sessions[0] if sessions else t0, t_ref_jp, beta_sox)
+    out["known_overnight"] = {**fut, "beta_sox": beta_sox, "us_trading": us_trading, "tokyo_inputs": x_info}
     def ar_input(tk, base, prev_close_cfg=None):
         """ARの入力＝直近の東京セッションのリターン（取引中なら途中までの実現分）"""
         cl = data.daily(tk)["close"]
@@ -69,8 +114,9 @@ def run(cfg, data):
         var, q, info = interval_model(data, tk, upto)
         w = ([rem_h / 5.5] if rem_h > 0 else []) + [1.0] * len(sessions)
         v = var(w, intraday_first=rem_h > 0)
+        bt = (nk_t if status_tokyo == "取引中" else t_ref_jp) if name == "日経平均" else (now if status_tokyo == "取引中" else tt)
         out["spec"][name] = dict(ticker=tk, base=float(base), point=float(base * np.exp(mu)), sd=float(np.sqrt(v)), q=q,
-                                 status=status_tokyo, sessions=[s.strftime("%m/%d") for s in sessions], r_today=float(r_today),
+                                 base_time=bt.astimezone(JST).strftime("%m/%d %H:%M"), status=status_tokyo, sessions=[s.strftime("%m/%d") for s in sessions], r_today=float(r_today),
                                  mu_steps=parts, arx=m, interval=info)
     nt = out["spec"]["日経平均"]["base"] / out["spec"]["TOPIX"]["base"]
     out["topix_check_nt"] = dict(nt=nt, topix_via_nt=out["spec"]["日経平均"]["point"] / nt)
@@ -107,8 +153,9 @@ def run(cfg, data):
         var, q, info = interval_model(data, tk, upto)
         w = [first] + [1.0] * max(n_full - 1, 0)
         v = var(w)
+        bt = data.last(tk)[1] if us_trading else data.last(ft)[1]
         out["spec"][name] = dict(ticker=tk, base=float(base), point=float(base), sd=float(np.sqrt(v)), q=q,
-                                 sessions_left=float(sum(w)), interval=info)
+                                 base_time=bt.astimezone(JST).strftime("%m/%d %H:%M"), sessions_left=float(sum(w)), interval=info)
     for k, s in out["spec"].items():
         s["lo"] = s["point"] * np.exp(-s["q"] * s["sd"]); s["hi"] = s["point"] * np.exp(s["q"] * s["sd"])
     # ---------- 共通ショックのシナリオ（1営業日分の目安） ----------
