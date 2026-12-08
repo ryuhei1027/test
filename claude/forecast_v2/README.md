@@ -1,0 +1,36 @@
+# 予測モデルv2
+
+投資意思決定特論の10指標の終値予測に使うスクリプト一式です。手順の全体は「終値予測プロンプト_v2.md」にあります。
+
+## 必要なもの
+
+Python 3.10 以上と、次のパッケージ。
+
+```
+pip install numpy pandas scipy openpyxl
+```
+
+## ファイル
+
+| ファイル | 役割 |
+|---|---|
+| `fclib.py` | 共通関数（Yahoo Finance からの取得、ARX、予測区間、共通ショックのシナリオ） |
+| `model2.py` | 予測の実行。`data/results2.json` を出力 |
+| `build_report.py` | `results2.json` と `notes.json` から提出用 Excel を作成 |
+| `review.py` | 前回の予測と実際の値の答え合わせ |
+| `config_example.json` | `model2.py` の設定例 |
+| `notes_example.json` | `build_report.py` に渡す根拠・イベント・出典の記入例 |
+| `data/` | 取得データと結果の保存先（空のまま置いておく） |
+
+## 使い方（このフォルダで実行）
+
+```
+python -c "from fclib import fetch_all; fetch_all()"     # データ取得 → data/yahoo.json
+python model2.py config.json                              # 予測 → data/results2.json
+python build_report.py notes.json 終値予測_YYYY-MM-DD.xlsx
+python review.py 前回のresults2.json actual.json 答え合わせ.xlsx
+```
+
+- `config.json` は `config_example.json` をコピーして、予測対象日・最新のTOPIX（Webで確認）・祝日を書き換える。
+- `notes.json` の `basis`（根拠）は全10指標に、ファンダメンタルの理由を1〜2文で書く。空欄や「ランダムウォーク」などの統計手法の語があると警告が出る。
+- Yahoo Finance の非公式APIを使っているため、仕様変更や一時的な制限で取得に失敗することがある。

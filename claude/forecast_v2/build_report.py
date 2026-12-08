@@ -1,261 +1,127 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""notes.json と data/results2.json から提出用 Excel を作る。
-
-  python build_report.py notes.json 終値予測_YYYY-MM-DD.xlsx [--results data/results2.json]
-
-notes.json
-  basis        {指標: 根拠（ファンダメンタル、1〜2文）}  ← 全10指標必須。統計手法の語は書かない
-  reasons      {指標: 詳しい予想理由（2〜4文）}
-  events       [{"時刻": "12/09 04:00", "イベント": ..., "市場予想": ..., "対象時刻より前の指標": ..., "備考": ...}]
-  checks       [文字列]（データ確認の結果）
-  sources      [{"用途": ..., "出典": ..., "URL": ...}]
-  fund_adjust  {指標: [ファンダ予想, 理由]}  ← 補正した指標だけ
-  scenario_table [{"event": ..., "case": "予想より強い", "shock": "FRBタカ派", "scale": 1.0,
-                   "why": ..., "affected": [指標, ...]}]   ← shock=null は「変化なし」
-  risk_bias    文字列（リスクの偏りの判断）
-  memo         文字列（予測対象日の決め方など）
-提出値 = 0.25 × ファンダ予想 + 0.75 × 統計予測（ファンダ予想が無い指標は統計予測のまま）。
-build 後、results2.json に submitted / fund_adjust / basis を書き戻す（次週の答え合わせ用）。
+"""results2.json と notes.json（根拠・予想理由・イベント・出典・データ確認）から提出用Excelを作る
+使い方: python build_report.py notes.json 出力.xlsx
+notes.json の形式:
+{"basis":   {"日経平均": "1文の根拠（ファンダメンタル）", …},      ← 一覧表の「根拠」列。全10指標必須
+ "reasons": {"日経平均": "2〜4文の詳しい予想理由", …},
+ "events":  [["日時JST","イベント","市場予想","影響する指標"], …],
+ "checks":  [["項目","結果"], …], "sources": [["内容","URL"], …],
+ "fund_adjust": {"日経平均": [ファンダ予想値, "理由"]}}
+根拠は「材料 → 予想の方向（上げ/下げ/据え置き）→ 統計予測を動かすか」の形で書く。
+「ランダムウォーク」「ARX」「HAR」「σ」など統計手法の語は入れない（統計手法は別の列に自動で出る）。
 """
-import argparse, json, pathlib, sys
-import numpy as np
-import openpyxl
+import json, re, sys
+from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-from openpyxl.utils import get_column_letter
-from fclib import SHORT
 
-W_FUND = 0.25
-STAT_WORDS = ["ランダムウォーク", "RW", "ARX", "HAR", "σ", "シグマ", "分散", "回帰", "係数", "Parkinson",
-              "t分布", "統計予測", "統計手法", "統計モデル", "モデル", "κ", "標準偏差", "インプライド", "95%区間"]
-FONT = "Arial"
-HEAD = PatternFill("solid", fgColor="1F3864")
-THIN = Side(style="thin", color="BFBFBF")
-BLUE = "0000FF"
+R = json.load(open("data/results2.json")); N = json.load(open(sys.argv[1])); S = R["spec"]
+F = "Arial"; HDR = Font(name=F, bold=True, color="FFFFFF"); FILL = PatternFill("solid", fgColor="1F4E78"); BODY = Font(name=F)
+BLUE = Font(name=F, color="0000FF"); thin = Side(style="thin", color="BFBFBF"); BD = Border(left=thin, right=thin, top=thin, bottom=thin)
+KEY = PatternFill("solid", fgColor="FFF2CC")
+ORDER = ["日経平均", "TOPIX", "USD-JPY", "EUR-JPY", "CNY-JPY", "BTC-JPY", "WTI原油", "金", "ダウ平均", "NASDAQ"]
+FMT = {"日経平均": "#,##0", "TOPIX": "#,##0.00", "USD-JPY": "0.000", "EUR-JPY": "0.000", "CNY-JPY": "0.000", "BTC-JPY": "#,##0",
+       "WTI原油": "0.00", "金": "#,##0.0", "ダウ平均": "#,##0", "NASDAQ": "#,##0"}
+STAT_WORDS = re.compile(r"ランダムウォーク|\bRW\b|ARX|HAR|σ|分散|Parkinson|最新価格のまま|統計予測")
+
+# ── 根拠のチェック（足りない・統計手法の説明になっている場合は警告） ──
+basis = N.get("basis") or {}
+warn = []
+for n in ORDER:
+    b = (basis.get(n) or "").strip()
+    if not b:
+        warn.append(f"{n}: 根拠（basis）が空です")
+    elif STAT_WORDS.search(b):
+        warn.append(f"{n}: 根拠に統計手法の語があります → ファンダメンタルの理由に書き直してください：{b}")
+for w in warn: print("WARNING", w)
 
 
-def head(ws, row, cols, widths=None):
+def method_text(n, s):
+    """統計手法の列（自動）。"""
+    if "arx" in s:
+        m = "ARX（前夜の米国株・ドル指数・米金利・VIXの変化を反映）"
+    else:
+        m = "ランダムウォーク（予測値＝基準値）"
+    return f"{m}／基準：{s.get('base_time', '')}"
+
+
+def hdr(ws, r, cols, widths):
     for j, c in enumerate(cols, 1):
-        x = ws.cell(row, j, c); x.font = Font(name=FONT, bold=True, color="FFFFFF"); x.fill = HEAD
-        x.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    if widths:
-        for j, w in enumerate(widths, 1): ws.column_dimensions[get_column_letter(j)].width = w
+        x = ws.cell(r, j, c); x.font = HDR; x.fill = FILL; x.border = BD; x.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for j, w in enumerate(widths, 1): ws.column_dimensions[ws.cell(r, j).column_letter].width = w
 
 
-def style(ws, first_row=1):
-    for row in ws.iter_rows(min_row=first_row):
-        for c in row:
-            if c.value is None: continue
-            if not c.font.bold: c.font = Font(name=FONT, color=c.font.color)
-            c.border = Border(top=THIN, bottom=THIN, left=THIN, right=THIN)
-            if not c.alignment.horizontal or c.alignment.wrap_text is None:
-                c.alignment = Alignment(vertical="top", wrap_text=True, horizontal=c.alignment.horizontal)
+def tidy(ws, r1, r2, c2):
+    for row in ws.iter_rows(min_row=r1, max_row=r2, max_col=c2):
+        for x in row:
+            if x.font is None or x.font.color is None or x.font.color.rgb != "FF0000FF": x.font = BODY
+            x.border = BD; x.alignment = Alignment(vertical="center", wrap_text=True)
 
 
-def numfmt(v):
-    v = abs(float(v))
-    return "#,##0.000" if v < 1000 else ("#,##0.00" if v < 1e6 else "#,##0")
+wb = Workbook(); ws = wb.active; ws.title = "予測一覧"
+ws["A1"] = f"10指標の終値予測（予測対象：{R['target']}）　作成時刻：{R['now_jst'][:16].replace('T', ' ')} JST"; ws["A1"].font = Font(name=F, bold=True, size=12)
+ws["A2"] = "青字＝Python計算値。区間＝提出値×exp(±q·σ)。「根拠」はファンダメンタルの理由、統計の作り方は右端の「統計手法」列。"; ws["A2"].font = Font(name=F, size=9, color="595959")
+cols = ["指標", "基準時刻", "基準値", "統計予測", "提出値（ファンダ補正後）", "基準値比", "σ", "q", "95%下限", "95%上限",
+        "根拠（ファンダメンタル）", "予想理由（詳細）", "統計手法"]
+hdr(ws, 4, cols, [10, 16, 14, 14, 16, 10, 8, 7, 14, 14, 48, 70, 36])
+for i, n in enumerate(ORDER):
+    r = 5 + i; s = S[n]; fa = N.get("fund_adjust", {}).get(n)
+    ws.cell(r, 1, n); ws.cell(r, 2, s.get("base_time", ""))
+    for j, v in [(3, s["base"]), (4, s["point"])]: c = ws.cell(r, j, v); c.number_format = FMT[n]; c.font = BLUE
+    c = ws.cell(r, 5, f"=0.25*{fa[0]}+0.75*D{r}" if fa else f"=D{r}"); c.number_format = FMT[n]; c.fill = KEY
+    ws.cell(r, 6, f"=E{r}/C{r}-1").number_format = "+0.00%;-0.00%;0.00%"
+    c = ws.cell(r, 7, s["sd"]); c.number_format = "0.00%"; c.font = BLUE
+    c = ws.cell(r, 8, s["q"]); c.number_format = "0.00"; c.font = BLUE
+    ws.cell(r, 9, f"=E{r}*EXP(-H{r}*G{r})").number_format = FMT[n]; ws.cell(r, 10, f"=E{r}*EXP(H{r}*G{r})").number_format = FMT[n]
+    b = (basis.get(n) or "（未記入）") + (f"［補正：{fa[1]}］" if fa else "")
+    ws.cell(r, 11, b); ws.cell(r, 12, N.get("reasons", {}).get(n, "")); ws.cell(r, 13, method_text(n, s))
+    ws.row_dimensions[r].height = 80
+tidy(ws, 5, 14, 13); ws.freeze_panes = "B5"
+for i, n in enumerate(ORDER):                       # 補正した指標は根拠セルにも色を付ける
+    if N.get("fund_adjust", {}).get(n): ws.cell(5 + i, 11).fill = KEY
+ws.cell(16, 1, f"TOPIX検算：NT倍率{R['topix_check_nt']['nt']:.3f}一定なら {R['topix_check_nt']['topix_via_nt']:,.2f}").font = Font(name=F, size=9)
+ws.cell(17, 1, "ファンダメンタル補正：提出値 = 0.25 × ファンダ予想 + 0.75 × 統計予測（補正した指標は根拠セルを黄色で表示）").font = Font(name=F, size=9)
 
+# シナリオ（共通ショック）
+ws = wb.create_sheet("共通ショックのシナリオ")
+ws["A1"] = "1つのショックが起きたとき、全指標が同時にどう動くか（過去1年の相関から計算した条件付き期待値、1営業日分の目安）"; ws["A1"].font = Font(name=F, bold=True)
+hdr(ws, 3, ["シナリオ"] + ORDER, [36] + [12] * 10)
+for i, (lab, row) in enumerate(R["scenarios"].items()):
+    ws.cell(4 + i, 1, lab)
+    for j, n in enumerate(ORDER): ws.cell(4 + i, 2 + j, row[n]).number_format = "+0.00%;-0.00%;0.00%"
+tidy(ws, 4, 3 + len(R["scenarios"]), 11)
+r0 = 6 + len(R["scenarios"]); ws.cell(r0, 1, "同じシナリオでの予測値（提出値×(1+変化率)）").font = Font(name=F, bold=True)
+hdr(ws, r0 + 1, ["シナリオ"] + ORDER, [36] + [12] * 10)
+for i, lab in enumerate(R["scenarios"]):
+    ws.cell(r0 + 2 + i, 1, lab)
+    for j, n in enumerate(ORDER):
+        c = ws.cell(r0 + 2 + i, 2 + j, f"=予測一覧!E{5 + j}*(1+{ws.cell(4 + i, 2 + j).coordinate})"); c.number_format = FMT[n]
+tidy(ws, r0 + 2, r0 + 1 + len(R["scenarios"]), 11)
 
-def check_basis(names, basis):
-    warns = []
-    for n in names:
-        b = (basis.get(n) or basis.get(SHORT[n]) or "").strip()
-        if not b:
-            warns.append(f"WARNING: {n} の根拠が空です"); continue
-        hit = [w for w in STAT_WORDS if w in b]
-        if hit: warns.append(f"WARNING: {n} の根拠に統計手法の語 {hit} が入っています（統計手法列に任せる）")
-    return warns
+# イベント
+ws = wb.create_sheet("イベント")
+hdr(ws, 1, ["日時（JST）", "イベント", "市場予想・事前情報", "予測対象時刻より前に入る指標"], [16, 40, 50, 50])
+for i, e in enumerate(N.get("events", [])):
+    for j, v in enumerate(e): ws.cell(2 + i, 1 + j, v)
+tidy(ws, 2, 1 + len(N.get("events", [])), 4)
 
+# モデル
+ws = wb.create_sheet("モデル")
+hdr(ws, 1, ["指標", "ARX/区間の情報"], [12, 150])
+rr = 2
+for n in ORDER:
+    s = S[n]; info = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in s["interval"].items() if k != "har_coef"}
+    txt = f"区間: {info}"
+    if "arx" in s:
+        txt = (f"ARX係数: { {k: round(v, 4) for k, v in s['arx']['coef'].items()} }／直近1年RMSE比 {s['arx']['oos_rmse_ratio']:.3f}・"
+               f"的中率 {s['arx']['oos_hit']:.1%}／入力: 当日 {s['r_today']:+.3%}、米国の既知情報 "
+               f"{ {k: (round(v, 5) if isinstance(v, float) else v) for k, v in R.get('known_overnight', {}).items()} }\n" + txt)
+    ws.cell(rr, 1, n); ws.cell(rr, 2, txt); rr += 1
+tidy(ws, 2, rr - 1, 2)
 
-def get(d, n, default=None):
-    return d.get(n, d.get(SHORT[n], default))
+# データ確認・出典
+for title, key, cols, widths in [("データ確認", "checks", ["項目", "確認結果"], [26, 120]), ("出典", "sources", ["内容", "URL"], [50, 110])]:
+    ws = wb.create_sheet(title); hdr(ws, 1, cols, widths)
+    for i, e in enumerate(N.get(key, [])):
+        for j, v in enumerate(e): ws.cell(2 + i, 1 + j, v)
+    tidy(ws, 2, 1 + len(N.get(key, [])), 2)
 
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("notes"); ap.add_argument("out"); ap.add_argument("--results", default="data/results2.json")
-    a = ap.parse_args()
-    notes = json.loads(pathlib.Path(a.notes).read_text(encoding="utf-8"))
-    R = json.loads(pathlib.Path(a.results).read_text(encoding="utf-8"))
-    ind = R["indicators"]; names = list(ind)
-    basis, reasons = notes.get("basis", {}), notes.get("reasons", {})
-    fadj = notes.get("fund_adjust", {})
-    warns = check_basis(names, basis)
-
-    wb = openpyxl.Workbook()
-    # ───────── 1. 予測一覧 ─────────
-    ws = wb.active; ws.title = "予測一覧"
-    ws["A1"] = f"翌営業日（{R['target']}）終値の予測（モデル v2）"; ws["A1"].font = Font(name=FONT, bold=True, size=12)
-    ws["A2"] = (f"作成: {R['created']} JST ／ 予測対象日: {R['target']} ／ 市場状態: 東京 {R['market_state']['jp']}・"
-                f"米国株 {R['market_state']['us']}・為替 {R['market_state']['fx']}")
-    ws["A3"] = "ファンダ補正の重み"; ws["B3"] = W_FUND; ws["B3"].font = Font(name=FONT, color=BLUE)
-    ws["C3"] = "提出値 = 重み × ファンダ予想 + (1 − 重み) × 統計予測（ファンダ予想が空なら統計予測）。95%区間 = 提出値 × exp(±q × σ)。青字は入力値。"
-    cols = ["指標", "状態", "対象時刻 (JST)", "基準時刻 (JST)", "基準値", "統計予測", "ファンダ予想", "提出値",
-            "σ（残り期間）", "q", "95%下限", "95%上限", "提出値の基準値比", "根拠（ファンダメンタル）", "統計手法", "補足（基準値の取り方・検算）"]
-    head(ws, 5, cols, [13, 16, 15, 15, 14, 14, 13, 14, 10, 7, 14, 14, 10, 60, 60, 55])
-    rows = {}
-    for i, n in enumerate(names, 6):
-        r = ind[n]; rows[n] = i
-        ws.cell(i, 1, n); ws.cell(i, 2, "確定済み" if r["realized"] else r["state"])
-        ws.cell(i, 3, r["target_time"][5:]); ws.cell(i, 4, r["base_time"][5:])
-        for j, v in ((5, r["base"]), (6, r["point"])):
-            c = ws.cell(i, j, round(float(v), 4)); c.number_format = numfmt(v); c.font = Font(name=FONT, color=BLUE)
-        fa = get(fadj, n)
-        if fa:
-            c = ws.cell(i, 7, float(fa[0])); c.number_format = numfmt(fa[0]); c.font = Font(name=FONT, color=BLUE)
-        ws.cell(i, 8, f'=IF(G{i}="",F{i},$B$3*G{i}+(1-$B$3)*F{i})').number_format = numfmt(r["point"])
-        c = ws.cell(i, 9, round(float(r["sigma"]), 6)); c.number_format = "0.000%"; c.font = Font(name=FONT, color=BLUE)
-        c = ws.cell(i, 10, round(float(r["q"]), 3)); c.number_format = "0.000"; c.font = Font(name=FONT, color=BLUE)
-        ws.cell(i, 11, f"=H{i}*EXP(-J{i}*I{i})").number_format = numfmt(r["point"])
-        ws.cell(i, 12, f"=H{i}*EXP(J{i}*I{i})").number_format = numfmt(r["point"])
-        ws.cell(i, 13, f"=H{i}/E{i}-1").number_format = "+0.00%;-0.00%;0.00%"
-        b = get(basis, n, "")
-        if fa: b = b + f"（ファンダ補正: {fa[1]}）" if fa[1] not in b else b
-        ws.cell(i, 14, b); ws.cell(i, 15, r.get("method", ""))
-        extra = [r.get("base_how", "")]
-        for k in ("check_cme", "check_nt"):
-            if r.get(k): extra.append("検算: " + r[k]["text"])
-        ws.cell(i, 16, "。".join(x for x in extra if x))
-    last = 5 + len(names)
-    ws.cell(last + 2, 1, notes.get("memo", ""))
-    ws.cell(last + 3, 1, "※ 為替の対象時刻: Yahoo 為替日足の「終値」はその日の 00:00 GMT（日本時間 9:00）頃の価格。シートの D 日の為替 = D 日 9:00 頃の価格。")
-    ws.cell(last + 4, 1, "※ BTC-JPY の対象時刻は UTC 24 時（翌日 9:00 JST）、WTI・金は NY の清算値（WTI 14:30 ET・金 13:30 ET）。")
-    ws.freeze_panes = "B6"; style(ws, 5)
-
-    # ───────── 2. 予想理由 ─────────
-    ws2 = wb.create_sheet("予想理由")
-    head(ws2, 1, ["指標", "根拠（1〜2文）", "詳しい予想理由（ファンダメンタル）", "ファンダ補正"], [14, 60, 90, 40])
-    for i, n in enumerate(names, 2):
-        fa = get(fadj, n)
-        ws2.cell(i, 1, n); ws2.cell(i, 2, get(basis, n, "")); ws2.cell(i, 3, get(reasons, n, ""))
-        ws2.cell(i, 4, f"ファンダ予想 {fa[0]:,}: {fa[1]}" if fa else "なし")
-    style(ws2)
-
-    # ───────── 3. イベント ─────────
-    ws3 = wb.create_sheet("イベント")
-    ecols = ["時刻 (JST)", "イベント", "市場予想・前回", "影響を受ける指標（イベントが対象時刻より前）", "備考"]
-    head(ws3, 1, ecols, [16, 50, 45, 45, 45])
-    for i, ev in enumerate(notes.get("events", []), 2):
-        vals = [ev.get(k, "") for k in ("時刻", "イベント", "市場予想", "対象時刻より前の指標", "備考")] if isinstance(ev, dict) else list(ev)
-        for j, v in enumerate(vals, 1): ws3.cell(i, j, v)
-    style(ws3)
-
-    # ───────── 4. シナリオ ─────────
-    ws4 = wb.create_sheet("シナリオ")
-    sh = [SHORT[n] for n in names]
-    ws4["A1"] = "共通ショック: 過去1年の共分散からの条件付き期待値 E[x | y = s] = Σxy Σyy⁻¹ s（%）"; ws4["A1"].font = Font(name=FONT, bold=True)
-    head(ws4, 2, ["共通ショック", "条件 (y = s)"] + sh, [26, 40] + [11] * 10)
-    r0 = 3
-    for i, (k, v) in enumerate(R["scenarios"].items(), r0):
-        ws4.cell(i, 1, k); ws4.cell(i, 2, v["条件"])
-        for j, n in enumerate(sh, 3):
-            c = ws4.cell(i, j, v["期待変化%"][n] / 100); c.number_format = "+0.00%;-0.00%;0.00%"
-    m = R.get("scenario_meta", {})
-    r1 = r0 + len(R["scenarios"]) + 1
-    ws4.cell(r1, 1, f"推定期間 {m.get('期間', '')}（n={m.get('n', '')}）。{m.get('揃え方', '')}")
-    r2 = r1 + 2
-    ws4.cell(r2, 1, "主要イベントごとの3シナリオ（全指標を同時に動かす。値は提出値からの想定変化、対象外 = 対象時刻がイベントより前）").font = Font(name=FONT, bold=True)
-    head(ws4, r2 + 1, ["イベント", "シナリオ", "使った共通ショック × 倍率", "想定される反応"] + sh)
-    ws4.column_dimensions["C"].width = 22; ws4.column_dimensions["D"].width = 40
-    for c_ in range(5, 15): ws4.column_dimensions[get_column_letter(c_)].width = 11
-    for i, s in enumerate(notes.get("scenario_table", []), r2 + 2):
-        ws4.cell(i, 1, s["event"]); ws4.cell(i, 2, s["case"])
-        shock = s.get("shock"); sc = float(s.get("scale", 1.0))
-        ws4.cell(i, 3, f"{shock} × {sc:g}" if shock else "変化なし"); ws4.cell(i, 4, s.get("why", ""))
-        aff = s.get("affected", sh)
-        for j, (n, nm) in enumerate(zip(sh, names), 5):
-            if n not in aff and nm not in aff:
-                ws4.cell(i, j, "対象外").alignment = Alignment(horizontal="center")
-            else:
-                v = sc * R["scenarios"][shock]["期待変化%"][n] / 100 if shock else 0.0
-                c = ws4.cell(i, j, v); c.number_format = "+0.00%;-0.00%;0.00%"
-    rb = r2 + 3 + len(notes.get("scenario_table", []))
-    ws4.cell(rb, 1, "リスクの偏り: " + notes.get("risk_bias", "")).alignment = Alignment(wrap_text=True)
-    style(ws4, 2)
-
-    # ───────── 5. データ確認 ─────────
-    ws5 = wb.create_sheet("データ確認")
-    head(ws5, 1, ["項目", "結果"], [36, 120])
-    ck = R.get("checks", {}); i = 2
-    for s in notes.get("checks", []):
-        ws5.cell(i, 1, "確認"); ws5.cell(i, 2, s); i += 1
-    ws5.cell(i, 1, "1306.T の 1/10 異常値の補正日"); ws5.cell(i, 2, ", ".join(ck.get("1306.T 補正日", [])) or "なし"); i += 1
-    lv = ck.get("取引中の足の日付ずれ")
-    ws5.cell(i, 1, "取引中の足の日付ずれ"); ws5.cell(i, 2, json.dumps(lv, ensure_ascii=False) if isinstance(lv, dict) else lv); i += 1
-    for c in ck.get("限月", []):
-        ws5.cell(i, 1, f"限月 {c['指標']} {c['限月']}")
-        ws5.cell(i, 2, f"取引最終日 {c['取引最終日'] or '-'}／直近5日の連続足との最大差 {c['直近5日の CL=F/GC=F との最大差']}／"
-                       f"最新値 {c['最新値']}（{c['最新日']}）"); i += 1
-    ws5.cell(i, 1, "データ最終日"); ws5.cell(i, 2, ", ".join(f"{k}: {v}" for k, v in ck.get("データ最終日", {}).items()))
-    style(ws5)
-
-    # ───────── 6. モデル ─────────
-    ws6 = wb.create_sheet("モデル")
-    ws6["A1"] = "ARX: r_JP,t = c + φ r_JP,t-1 + βD rD + βN rN + βS rS + βX ΔlnDXY + βT ΔTNX + βV ΔVIX（日次・約6年）"
-    ws6["A1"].font = Font(name=FONT, bold=True)
-    keys = list(next(iter(R["arx"].values()))["coef"])
-    head(ws6, 2, ["対象"] + [f"{k}" for k in keys] + ["R2", "n", "推定期間"], [24] + [11] * (len(keys) + 2) + [24])
-    i = 3
-    for nm, mm in R["arx"].items():
-        ws6.cell(i, 1, nm + "（係数）")
-        for j, k in enumerate(keys, 2): ws6.cell(i, j, round(mm["coef"][k], 5))
-        ws6.cell(i, len(keys) + 2, round(mm["R2"], 3)); ws6.cell(i, len(keys) + 3, mm["n"]); ws6.cell(i, len(keys) + 4, f"{mm['start']}〜{mm['end']}")
-        ws6.cell(i + 1, 1, nm + "（t値）")
-        for j, k in enumerate(keys, 2): ws6.cell(i + 1, j, round(mm["t"][k], 2))
-        i += 2
-    ws6.cell(i, 1, "ウォークフォワード検証（初期750日・21日ごとに再推定、米国立会の結果が出た後の予測として評価）").font = Font(name=FONT, bold=True); i += 1
-    head(ws6, i, ["対象", "手法", "RMSE%", "誤差分散のRW比%", "n"]); i += 1
-    for nm, mm in R["arx"].items():
-        wf = mm["walk_forward"]
-        for k, v in wf.items():
-            if isinstance(v, dict):
-                ws6.cell(i, 1, nm); ws6.cell(i, 2, k); ws6.cell(i, 3, v["RMSE%"]); ws6.cell(i, 4, v["誤差分散のRW比%"]); ws6.cell(i, 5, wf["n"]); i += 1
-    i += 1
-    ws6.cell(i, 1, "米国の説明変数（予測に使った値）").font = Font(name=FONT, bold=True); i += 1
-    head(ws6, i, ["変数", "値", "確定分", "東京大引け後の推定分", "推定の根拠"]); i += 1
-    for k, v in (R.get("us_regressors") or {}).items():
-        ws6.cell(i, 1, k); ws6.cell(i, 2, round(v["value"], 6)); ws6.cell(i, 3, round(v["known"], 6)); ws6.cell(i, 4, round(v["partial"], 6)); ws6.cell(i, 5, v["how"]); i += 1
-    i += 1
-    ws6.cell(i, 1, "95%区間: σ² = κ (w1 σ̂²_HAR + w2 IV²/252)、区間 = P e^{±q_ν σ}（w1 = w_HAR·k_h, w2 = w_IV·k_IV）").font = Font(name=FONT, bold=True); i += 1
-    head(ws6, i, ["指標", "IV", "IV値（日付）", "w_HAR", "w_IV", "k_h", "k_IV", "κ（直近250日）", "ν", "q", "直近250日カバー率", "無条件日次SD", "残り期間σ", "バーごとの内訳（日次SD × 残り分散比）"]); i += 1
-    ws6.column_dimensions["N"].width = 70
-    for n in names:
-        r = ind[n]; v = r.get("var")
-        if not v: continue
-        parts = " + ".join(f"{p['bar'][5:]}: {100 * p['sd_day']:.2f}%×{p['frac']:.3f}（{p['start']}〜{p['end']}）" for p in r.get("parts", []))
-        vals = [n, v["iv"] or "なし", f"{v['iv_now'][0]:.2f}（{v['iv_now'][1]}）" if v["iv_now"] else "-", v["w_HAR"], v["w_IV"],
-                v["k_h"], v["k_iv"] if v["k_iv"] is not None else "-", v["kappa"], v["nu"], v["q"], v["cover250"], v["sd_uncond"], r["sigma"], parts]
-        for j, x in enumerate(vals, 1):
-            c = ws6.cell(i, j, round(x, 4) if isinstance(x, float) else x)
-            if j in (11,): c.number_format = "0.0%"
-            if j in (12, 13): c.number_format = "0.00%"
-        i += 1
-    style(ws6, 2)
-
-    # ───────── 7. 出典 ─────────
-    ws7 = wb.create_sheet("出典")
-    head(ws7, 1, ["用途", "出典", "URL"], [34, 60, 90])
-    for i, s in enumerate(notes.get("sources", []), 2):
-        vals = [s.get("用途", ""), s.get("出典", ""), s.get("URL", "")] if isinstance(s, dict) else list(s)
-        for j, v in enumerate(vals, 1): ws7.cell(i, j, v)
-    ws7.cell(len(notes.get("sources", [])) + 3, 1, "価格データ: Yahoo Finance chart API（query1/query2.finance.yahoo.com/v8/finance/chart）")
-    style(ws7)
-    wb.save(a.out)
-
-    # results2.json に提出値などを書き戻す
-    for n in names:
-        fa = get(fadj, n); r = ind[n]
-        r["submitted"] = float(W_FUND * fa[0] + (1 - W_FUND) * r["point"]) if fa else float(r["point"])
-        r["fund_adjust"] = fa; r["basis"] = get(basis, n, "")
-        r["submitted_lo"] = r["submitted"] * float(np.exp(-r["q"] * r["sigma"]))
-        r["submitted_hi"] = r["submitted"] * float(np.exp(r["q"] * r["sigma"]))
-    pathlib.Path(a.results).write_text(json.dumps(R, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
-
-    for w in warns: print(w)
-    print(f"作成: {a.out} ／ WARNING {len(warns)} 件")
-    return 1 if warns else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+wb.save(sys.argv[2]); print("saved", sys.argv[2], "| 警告", len(warn), "件")

@@ -1,230 +1,139 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""予測モデル v2 の共通部品（データ取得・カレンダー・時刻）。
-
-  python -c "from fclib import fetch_all; fetch_all()"
-
-Yahoo chart API から日足（6年）・5分足（1日/5日）・1時間足（730日）を取得し、
-data/yahoo_cache/ に JSON で保存する。オフライン再計算は Yahoo(offline=True) で行う。
+"""終値予測モデル v2 の共通関数（データ取得・ARX・区間・シナリオ）
+v1からの変更点（2026/11/18の答え合わせと過去2年の検証にもとづく）
+  1. 区間：HAR（Parkinson）＋インプライド・ボラ（VIX/VXN/GVZ/OVX）の混合 → 直近250日の実現値で倍率を再較正 → t分布の分位点
+  2. 日経・TOPIXのARXに ドル指数・米10年金利・VIX の変化を追加
+  3. TOPIXはTOPIX単独のARXを採用（NT倍率一定の換算は検算のみ）
+  4. 共通ショックのシナリオ：過去1年の相関（予測対象の時刻に合わせて整列）で、1つのショックから全指標の動きを同時に計算
 """
-import datetime as dt, json, pathlib, time, urllib.parse
-import numpy as np, pandas as pd, requests
+import json, time, urllib.request, urllib.parse, sys, datetime as dt
+import numpy as np, pandas as pd
+from scipy import stats
+UTC = dt.timezone.utc; JST = dt.timezone(dt.timedelta(hours=9))
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
+MAIN = {"日経平均": "^N225", "TOPIX": "1306.T", "USD-JPY": "JPY=X", "EUR-JPY": "EURJPY=X", "CNY-JPY": "CNYJPY=X",
+        "BTC-JPY": "BTC-JPY", "WTI原油": "CL=F", "金": "GC=F", "ダウ平均": "^DJI", "NASDAQ": "^IXIC"}
+AUX = ["NIY=F", "YM=F", "NQ=F", "^SOX", "^VIX", "^VXN", "^GVZ", "^OVX", "DX-Y.NYB", "^TNX"]
+IVMAP = {"^DJI": "^VIX", "^IXIC": "^VXN", "GC=F": "^GVZ", "CL=F": "^OVX", "1306.T": "^VIX"}
+FX = {"JPY=X", "EURJPY=X", "CNYJPY=X"}
 
-JST, NY, LON, UTC = "Asia/Tokyo", "America/New_York", "Europe/London", "UTC"
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
-DATA = pathlib.Path("data")
-CACHE = DATA / "yahoo_cache"
-
-# 表示名, Yahoo シンボル, 種別, 設定
-#  profile: 時間帯別の分散按分に使う1時間足, ptz: その集計に使うタイムゾーン
-#  iv: 区間に使うインプライド・ボラティリティ, settle: 先物の清算時刻(ET), fut: 米国指数の夜間先物
-IND = [
-    ("日経平均株価", "^N225", "jp", {"profile": "NIY=F", "ptz": JST, "iv": "^VIX"}),
-    ("TOPIX", "1306.T", "jp", {"profile": "NIY=F", "ptz": JST, "iv": "^VIX"}),
-    ("USD-JPY", "JPY=X", "fx", {"profile": "JPY=X", "ptz": UTC, "iv": None}),
-    ("EUR-JPY", "EURJPY=X", "fx", {"profile": "EURJPY=X", "ptz": UTC, "iv": None}),
-    ("CNY-JPY", "CNYJPY=X", "fx", {"profile": "JPY=X", "ptz": UTC, "iv": None}),
-    ("BTC-JPY", "BTC-JPY", "btc", {"profile": "BTC-JPY", "ptz": UTC, "iv": None}),
-    ("WTI原油先物", "CL=F", "fut", {"profile": "CL=F", "ptz": NY, "settle": (14, 30), "iv": "^OVX"}),
-    ("金", "GC=F", "fut", {"profile": "GC=F", "ptz": NY, "settle": (13, 30), "iv": "^GVZ"}),
-    ("ダウ平均株価", "^DJI", "us", {"profile": "YM=F", "ptz": NY, "fut": "YM=F", "iv": "^VIX"}),
-    ("NASDAQ", "^IXIC", "us", {"profile": "NQ=F", "ptz": NY, "fut": "NQ=F", "iv": "^VXN"}),
-]
-SHORT = {"日経平均株価": "日経平均", "TOPIX": "TOPIX", "USD-JPY": "USD-JPY", "EUR-JPY": "EUR-JPY",
-         "CNY-JPY": "CNY-JPY", "BTC-JPY": "BTC-JPY", "WTI原油先物": "WTI", "金": "金",
-         "ダウ平均株価": "ダウ", "NASDAQ": "NASDAQ"}
-
-# ARX の説明変数（米国の日次）と、引け後の変化を推定するための「夜間の代理」
-US_X = {"dji": "^DJI", "ixic": "^IXIC", "sox": "^SOX", "dxy": "DX-Y.NYB", "tnx": "^TNX", "vix": "^VIX"}
-US_PROXY = {"dji": "YM=F", "ixic": "NQ=F", "sox": "NQ=F", "dxy": "DX-Y.NYB", "tnx": "ZN=F", "vix": "ES=F"}
-
-DAILY = ["^N225", "1306.T", "JPY=X", "EURJPY=X", "CNYJPY=X", "CNY=X", "BTC-JPY", "CL=F", "GC=F",
-         "^DJI", "^IXIC", "^SOX", "DX-Y.NYB", "^TNX", "^VIX", "^VXN", "^GVZ", "^OVX",
-         "NIY=F", "YM=F", "NQ=F", "ES=F", "ZN=F"]
-FIVE = ["^N225", "1306.T", "JPY=X", "EURJPY=X", "CNYJPY=X", "CNY=X", "BTC-JPY", "CL=F", "GC=F",
-        "^DJI", "^IXIC", "^SOX", "DX-Y.NYB", "^TNX", "^VIX", "NIY=F", "YM=F", "NQ=F", "ES=F", "ZN=F"]
-HOURLY = ["JPY=X", "EURJPY=X", "BTC-JPY", "CL=F", "GC=F", "YM=F", "NQ=F", "NIY=F", "CNYJPY=X", "CNY=X"]
-
-
-# ───────────────────────── データ取得 ─────────────────────────
-class Yahoo:
-    def __init__(self, cache=CACHE, offline=False, reuse=False):
-        self.cache = pathlib.Path(cache); self.cache.mkdir(parents=True, exist_ok=True)
-        self.offline, self.reuse, self.meta = offline, reuse, {}
-
-    def _fn(self, s, iv, rg):
-        return self.cache / f"{s.replace('^', '_').replace('=', '_')}__{iv}_{rg}.json"
-
-    def raw(self, s, iv, rg, tries=6):
-        fn = self._fn(s, iv, rg)
-        if self.offline or (self.reuse and fn.exists()):
-            return json.loads(fn.read_text())
-        last = None
-        for i in range(tries):                       # query1 / query2 を交互にリトライ
-            host = "query1" if i % 2 == 0 else "query2"
-            url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(s)}"
-                   f"?interval={iv}&range={rg}&includePrePost=false")
-            try:
-                r = requests.get(url, headers={"User-Agent": UA}, timeout=25)
-                if r.status_code == 200 and r.json().get("chart", {}).get("result"):
-                    fn.write_text(r.text); time.sleep(0.2); return r.json()
-                last = f"{host}: HTTP {r.status_code}"
-            except Exception as e:  # noqa: BLE001
-                last = f"{host}: {e!r}"
-            time.sleep(1 + i)
-        raise RuntimeError(f"Yahoo 取得失敗 {s} {iv}/{rg}: {last}")
-
-    def get(self, s, iv, rg):
-        res = self.raw(s, iv, rg)["chart"]["result"][0]
-        q = res["indicators"]["quote"][0]
-        df = pd.DataFrame({k: q.get(k) for k in ("open", "high", "low", "close")},
-                          index=pd.to_datetime(res.get("timestamp", []), unit="s", utc=True)).dropna(subset=["close"])
-        self.meta[(s, iv, rg)] = res["meta"]
-        return df.astype(float)
-
-    def daily(self, s, rg="6y"):
-        """日足。index = 取引所ローカルの日付 (naive)。同じ日付が2本あるときは先頭（確定値）を使う。"""
-        df = self.get(s, "1d", rg)
-        tz = self.meta[(s, "1d", rg)]["exchangeTimezoneName"]
-        df.index = df.index.tz_convert(tz).normalize().tz_localize(None)
-        return df[~df.index.duplicated(keep="first")]
-
-    def last(self, s):
-        """現在値と時刻（5分足1日の meta）。"""
-        m = self.meta.get((s, "5m", "1d")) or self.raw(s, "5m", "1d")["chart"]["result"][0]["meta"]
-        return float(m["regularMarketPrice"]), pd.Timestamp(m["regularMarketTime"], unit="s", tz=UTC)
-
-
-def contract_candidates(today):
-    """WTI（直近3限月）と金（偶数月の直近3限月）の個別限月シンボル。"""
-    codes = "FGHJKMNQUVXZ"; cl, gc = [], []
-    for i in range(0, 6):
-        m = (today.month - 1 + i) % 12 + 1; y = today.year + (today.month - 1 + i) // 12
-        if 1 <= i <= 3: cl.append((f"CL{codes[m - 1]}{y % 100:02d}.NYM", y, m))
-        if m % 2 == 0 and len(gc) < 3: gc.append((f"GC{codes[m - 1]}{y % 100:02d}.CMX", y, m))
-    return cl, gc
-
-
-def fetch_all(cache=CACHE, extra=()):
-    """授業日に1回実行する。全シンボルを取り直して cache に保存し、取得時刻を記録する。"""
-    Y = Yahoo(cache)
-    now = pd.Timestamp.now(tz=JST).floor("s")
-    ok, ng = [], []
-    cl, gc = contract_candidates(now.tz_convert(NY))
-    jobs = ([(s, "1d", "6y") for s in DAILY] + [(s, "5m", "1d") for s in FIVE] +
-            [(s, "5m", "5d") for s in FIVE] + [(s, "60m", "730d") for s in HOURLY] +
-            [(c[0], "1d", "3mo") for c in cl + gc] + [(s, "1d", "6y") for s in extra])
-    for s, iv, rg in jobs:
+def get(t, q):
+    for i in range(6):
+        host = ["query1", "query2"][i % 2]
+        url = f"https://{host}.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(t)}?{q}"
         try:
-            Y.raw(s, iv, rg); ok.append(f"{s} {iv}/{rg}")
-        except Exception as e:  # noqa: BLE001
-            ng.append(f"{s} {iv}/{rg}: {e}")
-    (pathlib.Path(cache) / "_fetched_at.txt").write_text(str(now))
-    print(f"取得時刻 {now:%Y-%m-%d %H:%M:%S} JST / 成功 {len(ok)} 件 / 失敗 {len(ng)} 件")
-    for x in ng: print("  失敗:", x)
-    return now
+            return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=25))["chart"]["result"][0]
+        except Exception as e:
+            print("  retry", t, host, e, file=sys.stderr); time.sleep(1 + i)
+    return None
 
+def fetch_all(path="data/yahoo.json", extra=()):
+    out = {}
+    for t in list(MAIN.values()) + AUX + list(extra):
+        out[t] = {"m5": get(t, "range=2d&interval=5m&includePrePost=true"), "d1": get(t, "range=6y&interval=1d")}
+        print(t, "ok" if out[t]["d1"] else "FAIL")
+    out["_fetched_utc"] = dt.datetime.now(UTC).isoformat()
+    json.dump(out, open(path, "w")); return out
 
-# ───────────────────────── 時刻・カレンダー ─────────────────────────
-class Calendar:
-    def __init__(self, jp_holidays=(), us_holidays=()):
-        self.jp, self.us = set(jp_holidays), set(us_holidays)
+class Data:
+    def __init__(self, D): self.D = D; self.now = dt.datetime.fromisoformat(D["_fetched_utc"])
+    def daily(self, t, upto=None):
+        d = self.D[t]["d1"]; q = d["indicators"]["quote"][0]
+        idx = pd.to_datetime([dt.datetime.fromtimestamp(a, UTC).date() for a in d["timestamp"]])
+        df = pd.DataFrame({k: q[k] for k in ["open", "high", "low", "close"]}, index=idx).astype(float)
+        df = df[~df.index.duplicated(keep="first")].dropna()      # 同日2本（取引中の足）は先頭＝確定値を採用
+        if t == "1306.T":                                           # 1/10で記録された異常値の補正
+            med = df["close"].rolling(21, center=True, min_periods=5).median()
+            df.loc[(df["close"] / med) < 0.3, ["open", "high", "low", "close"]] *= 10
+        if upto is not None: df = df[df.index <= pd.Timestamp(upto)]
+        return df
+    def last(self, t):
+        m = self.D[t]["m5"]; q = m["indicators"]["quote"][0]
+        pts = [(a, c) for a, c in zip(m["timestamp"], q["close"]) if c is not None]
+        return pts[-1][1], dt.datetime.fromtimestamp(pts[-1][0], UTC)
+    def at(self, t, when):
+        m = self.D[t]["m5"]; q = m["indicators"]["quote"][0]
+        pts = [(a, c) for a, c in zip(m["timestamp"], q["close"]) if c is not None and a <= when.timestamp() + 60]
+        return pts[-1][1] if pts else None
 
-    def is_bday(self, d, kind):
-        if kind == "btc": return True
-        if d.weekday() >= 5: return False
-        s = d.strftime("%Y-%m-%d")
-        if kind == "jp" and s in self.jp: return False
-        if kind in ("us", "fut") and s in self.us: return False
-        return True
+def lr(s): return np.log(s).diff()
 
-    def shift(self, d, kind, n):
-        step = 1 if n > 0 else -1
-        for _ in range(abs(n)):
-            d = d + pd.Timedelta(days=step)
-            while not self.is_bday(d, kind): d = d + pd.Timedelta(days=step)
-        return d
+# ---------------- 区間 ----------------
+def interval_model(data, t, upto):
+    """日次の分散予測器を作る。返り値 f(h_list) → 対数リターンの分散（h_listは各期の重み：端数日も可）"""
+    df = data.daily(t, upto); r = lr(df["close"])
+    pk = ((np.log(df["high"] / df["low"])) ** 2 / (4 * np.log(2))).replace(0, np.nan).dropna()
+    X = pd.DataFrame({"d": pk, "w": pk.rolling(5).mean(), "m": pk.rolling(22).mean()}).dropna()
+    y = pk.shift(-1).reindex(X.index).dropna(); Xf = X.loc[y.index]
+    b = np.linalg.lstsq(np.column_stack([np.ones(len(Xf)), Xf.values]), y.values, rcond=None)[0]
+    har_fit = pd.Series(np.column_stack([np.ones(len(X)), X.values]) @ b, index=X.index).clip(lower=1e-9)
+    F = pd.DataFrame({"har": har_fit, "y": r.shift(-1)})
+    iv_last = None
+    if t in IVMAP:
+        iv = data.daily(IVMAP[t], upto)["close"] / 100
+        F["iv2"] = (iv.reindex(F.index, method="ffill") ** 2) / 252; iv_last = float(iv.iloc[-1])
+    Fe = F.dropna()
+    cut = Fe.index.max() - pd.Timedelta(days=365)
+    tr = Fe[Fe.index <= cut]
+    if "iv2" in F:
+        w = np.clip(np.linalg.lstsq(np.column_stack([tr["har"], tr["iv2"]]), tr["y"] ** 2, rcond=None)[0], 0, None)
+    else:
+        w = np.array([float((tr["y"] ** 2).mean() / tr["har"].mean())])
+    base = Fe["har"] * w[0] + (Fe["iv2"] * w[1] if "iv2" in Fe else 0)
+    ratio = float((Fe["y"] ** 2 / base).iloc[-250:].mean())                    # 直近250日で再較正
+    z = (Fe["y"] / np.sqrt(base * ratio)).iloc[-500:]
+    kurt = max(stats.kurtosis(z, fisher=True, bias=False), 0.3)
+    nu = float(np.clip(6 / kurt + 4, 3.5, 30)); q = float(stats.t.ppf(0.975, nu) * np.sqrt((nu - 2) / nu))
+    hist = list(pk.values)
+    def har_path(n):
+        h = list(hist); out = []
+        for _ in range(n):
+            f = max(b[0] + b[1] * h[-1] + b[2] * np.mean(h[-5:]) + b[3] * np.mean(h[-22:]), 1e-9); out.append(f); h.append(f)
+        return out
+    def var(weights, intraday_first=False):
+        hp = har_path(len(weights)); tot = 0.0
+        for i, (wt, hv) in enumerate(zip(weights, hp)):
+            if i == 0 and intraday_first:   # 東京の当日残り：日中分散（Parkinsonそのもの）を時間按分
+                tot += wt * hv; continue
+            v = hv * w[0] + ((iv_last ** 2 / 252) * w[1] if iv_last is not None else 0)
+            tot += wt * v * ratio
+        return tot
+    info = dict(har_coef=b.tolist(), w=w.tolist(), ratio=ratio, nu=nu, q=q, iv_last=iv_last)
+    return var, q, info
 
+# ---------------- ARX（日経・TOPIX） ----------------
+ARX_X = ["ar", "dji", "ixic", "sox", "dxy", "tnx", "vix"]
+def us_factors(data, upto):
+    return pd.DataFrame({"dji": lr(data.daily("^DJI", upto)["close"]), "ixic": lr(data.daily("^IXIC", upto)["close"]),
+                         "sox": lr(data.daily("^SOX", upto)["close"]), "dxy": lr(data.daily("DX-Y.NYB", upto)["close"]),
+                         "tnx": data.daily("^TNX", upto)["close"].diff(), "vix": data.daily("^VIX", upto)["close"].diff()}).dropna()
+def arx_fit(data, t, upto):
+    jp = lr(data.daily(t, upto)["close"]).dropna(); fac = us_factors(data, upto); rows = []
+    for i in range(1, len(jp)):
+        t0, t1 = jp.index[i - 1], jp.index[i]
+        sel = fac[(fac.index >= t0) & (fac.index < t1)]
+        if len(sel): rows.append([t1, jp.iloc[i], jp.iloc[i - 1], *sel[ARX_X[1:]].sum().values])
+    Z = pd.DataFrame(rows, columns=["d", "y"] + ARX_X).set_index("d")
+    Z = Z[Z.index >= Z.index.max() - pd.Timedelta(days=int(365.25 * 6))]
+    A = np.column_stack([np.ones(len(Z)), Z[ARX_X].values]); b = np.linalg.lstsq(A, Z["y"].values, rcond=None)[0]
+    cut = Z.index.max() - pd.Timedelta(days=365); tr, te = Z[Z.index <= cut], Z[Z.index > cut]
+    bt = np.linalg.lstsq(np.column_stack([np.ones(len(tr)), tr[ARX_X].values]), tr["y"].values, rcond=None)[0]
+    pe = np.column_stack([np.ones(len(te)), te[ARX_X].values]) @ bt
+    return dict(coef=dict(zip(["const"] + ARX_X, b.tolist())), n=len(Z),
+                oos_rmse_ratio=float(np.sqrt(np.mean((te["y"] - pe) ** 2)) / np.sqrt(np.mean(te["y"] ** 2))),
+                oos_hit=float(np.mean(np.sign(pe) == np.sign(te["y"]))))
 
-def ts(d, hh, mm, tz):
-    return pd.Timestamp(year=d.year, month=d.month, day=d.day, hour=hh, minute=mm, tz=tz)
-
-
-def target_time(kind, d, opt):
-    """日付 d の値が「いつの価格か」。"""
-    if kind == "jp": return ts(d, 15, 30, JST)                    # 東証大引け
-    if kind == "us": return ts(d, 16, 0, NY)                      # NY 大引け
-    if kind == "fut": return ts(d, *opt["settle"], NY)            # 清算値 (CL 14:30 / GC 13:30 ET)
-    if kind == "fx": return ts(d, 0, 0, LON)                      # Yahoo 為替日足の「終値」= その日のロンドン0時（JST 9時頃）
-    if kind == "btc": return ts(d + pd.Timedelta(days=1), 0, 0, UTC)   # UTC 24時 (= 翌日 9:00 JST)
-    raise ValueError(kind)
-
-
-def session_end(kind, d):
-    """日足バー d の高値・安値が確定する時刻。"""
-    if kind == "jp": return ts(d, 15, 30, JST)
-    if kind == "us": return ts(d, 16, 0, NY)
-    if kind == "fut": return ts(d, 17, 0, NY)
-    if kind == "fx": return ts(d + pd.Timedelta(days=1), 0, 0, LON)
-    if kind == "btc": return ts(d + pd.Timedelta(days=1), 0, 0, UTC)
-    raise ValueError(kind)
-
-
-def market_state(kind, now, cal):
-    n_j, n_n = now.tz_convert(JST), now.tz_convert(NY)
-    if kind == "jp":
-        d = n_j.normalize().tz_localize(None)
-        if not cal.is_bday(d, "jp"): return "休場"
-        hm = n_j.hour * 60 + n_j.minute
-        if hm < 540: return "取引前"
-        if hm < 930: return "取引中（昼休み）" if 690 <= hm < 750 else "取引中"
-        return "当日の取引終了"
-    if kind == "us":
-        d = n_n.normalize().tz_localize(None)
-        if not cal.is_bday(d, "us"): return "休場"
-        hm = n_n.hour * 60 + n_n.minute
-        if hm < 570: return "引け後（前日の立会終了、当日の立会前。先物は取引中）"
-        return "取引中" if hm < 960 else "引け後"
-    if kind == "btc": return "取引中（24時間365日）"
-    wd, hm = n_n.weekday(), n_n.hour * 60 + n_n.minute
-    closed = (wd == 5) or (wd == 4 and hm >= 1020) or (wd == 6 and hm < (1020 if kind == "fx" else 1080))
-    if closed: return "休場（週末）"
-    if kind == "fut" and 1020 <= hm < 1080: return "休止（日次メンテナンス）"
-    return "取引中（24時間）" if kind == "fx" else "取引中（電子取引、当日の清算値は未確定）"
-
-
-def fx_fix_live(d, hourly, now):
-    """為替日足の取引中の足は close が現在値になっている。完了した足の close（= ロンドン0時の値）に合わせ、
-    取引中の足の close をその日のロンドン0時の1時間足始値に置き換える。"""
-    d = d.copy()
-    for D in d.index:
-        if session_end("fx", D) > now:
-            t = ts(D, 0, 0, LON)
-            d.loc[D, "close"] = float(hourly.open[t]) if t in hourly.index else float(d.open[D])
-    return d
-
-
-def price_at(df5, t):
-    """時刻 t の価格 = t までに終わった最後の5分足の終値。"""
-    x = df5[df5.index <= t - pd.Timedelta(minutes=5)]
-    return float(x.close.iloc[-1]) if len(x) else float(df5.open.iloc[0])
-
-
-def fix_1306(e):
-    """1306.T の 1/10 異常値を移動中央値で補正する。補正した日付を返す。"""
-    e = e.copy()
-    med = e.close.rolling(21, center=True, min_periods=5).median()
-    bad = list(e.index[e.close / med < 0.2])
-    e.loc[bad, ["open", "high", "low", "close"]] *= 10
-    for c in ("open", "high", "low"):                       # 個別の値だけ 1/10 のケース
-        bb = e.index[e[c] / med < 0.2]; e.loc[bb, c] *= 10
-        bad += [d for d in bb if d not in bad]
-    return e, sorted(bad)
-
-
-def cl_last_trade(y, m, cal):
-    """WTI 限月 (y, m) の取引最終日 = 前月25日の3営業日前（25日が休日なら4営業日前）。"""
-    pm = pd.Timestamp(year=y if m > 1 else y - 1, month=m - 1 if m > 1 else 12, day=25)
-    n = 3 if cal.is_bday(pm, "fut") else 4
-    return cal.shift(pm, "fut", -n)
+# ---------------- 共通ショックのシナリオ ----------------
+def aligned_returns(data, upto, days=365):
+    al = {}
+    for n, t in MAIN.items():
+        if t in ("^N225", "1306.T"): continue
+        r = lr(data.daily(t, upto)["close"]); al[n] = r.shift(-1) if t in FX else r   # 為替は d 9:00JST → 翌日の変化が米国d
+    al["ドル指数"] = lr(data.daily("DX-Y.NYB", upto)["close"]); al["米10年金利(%pt)"] = data.daily("^TNX", upto)["close"].diff()
+    al["SOX"] = lr(data.daily("^SOX", upto)["close"])
+    M = pd.DataFrame(al).dropna(); return M[M.index >= M.index.max() - pd.Timedelta(days=days)]
+def conditional(M, shocks):
+    """多変量正規の条件付き期待値：E[x | 指定変数=値]（平均0として、ショックに対する同時の動きを返す）"""
+    keys = list(shocks); S = M.cov()                     # 平常時（ベースライン予測）からの乖離として計算
+    Syy = S.loc[keys, keys].values; Sxy = S.loc[:, keys].values
+    d = np.array([shocks[k] for k in keys])
+    return pd.Series(Sxy @ np.linalg.solve(Syy, d), index=M.columns)
