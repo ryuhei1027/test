@@ -26,7 +26,9 @@ pip install numpy pandas scipy openpyxl
 | `fclib.py` | 共通関数（Yahoo Finance からの取得、ARX、予測区間、共通ショックのシナリオ） |
 | `model2.py` | 予測の実行。`data/results2.json` を出力 |
 | `build_report.py` | `results2.json` と `notes.json` から提出用 Excel を作成 |
-| `review.py` | 前回の予測と実際の値の答え合わせ |
+| `review.py` | 前回の予測と実際の値の答え合わせ（notes.json を渡すと提出値の誤差も出す） |
+| `review_all.py` | 答え合わせの履歴（`forecast_runs/*_actual.json`）を全週まとめて集計 |
+| `backtest_arx.py` | 日経・TOPIXの予測精度を、米国変数の入れ方と実行時刻ごとに比べるバックテスト |
 | `config_example.json` | `model2.py` の設定例 |
 | `notes_example.json` | `build_report.py` に渡す根拠・イベント・出典の記入例 |
 | `data/` | 取得データと結果の保存先（空のまま置いておく） |
@@ -37,7 +39,9 @@ pip install numpy pandas scipy openpyxl
 python -c "from fclib import fetch_all; fetch_all()"     # データ取得 → data/yahoo.json
 python model2.py config.json                              # 予測 → data/results2.json
 python build_report.py notes.json 終値予測_YYYY-MM-DD.xlsx
-python review.py 前回のresults2.json actual.json 答え合わせ.xlsx
+python review.py 前回のresults2.json actual.json 答え合わせ.xlsx 前回のnotes.json
+python review_all.py ../forecast_runs                     # 答え合わせの履歴
+python backtest_arx.py                                    # 実行時刻ごとの精度（月1回程度）
 ```
 
 - `config.json` は `config_example.json` をコピーして、予測対象日・最新のTOPIX（Webで確認）・祝日を書き換える。
