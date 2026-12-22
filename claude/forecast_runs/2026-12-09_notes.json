@@ -1,0 +1,251 @@
+{
+ "basis": {
+  "日経平均": "エヌビディアの報告書提出方針と米ハイテク株先物の反発は8日の東京時間中に伝わり、東京エレクトロンの反発で6万円台を回復した終値にほぼ織り込まれた。大引け後の米株先物はほぼ横ばいで、米長期金利がやや上がった程度 → 据え置き（ほぼ横ばい）。FOMCは対象時刻の後のため補正せず、シナリオで扱う。",
+  "TOPIX": "8日は値がさ半導体株主導の反発で、TOPIXは前日比+0.01%とほぼ横ばいだった。米ハイテク株の材料は東京時間中に反映済みで、大引け後は米長期金利がやや上がり銀行株には小幅な支え → ほぼ横ばい〜わずかに上向き。日米の利上げは織り込みが進み、新しい材料がないため補正なし。",
+  "USD-JPY": "FOMCの0.25%利上げ（ほぼ織り込み済み）を控えてドルは底堅いが、日銀の12月利上げ観測（1.50%へ）と160円台後半の介入警戒で上値は重い → 160円台半ばで横ばい。対象時刻（12/9 9時）はFOMCより前で明確な材料がないため、補正なし。",
+  "EUR-JPY": "ユーロ圏11月HICPが3.7%に鈍化し、ECBは12/17の利上げで打ち止めとの見方が出ている。欧州時間はドル高でユーロドルが1.08ドル台半ばと軟調 → 横ばい〜やや下向き。対象時刻までに大きな予定がないため、補正なし。",
+  "CNY-JPY": "人民元は対ドルで6.67元前後と安定しており、対円ではドル円にほぼ連動している（8日は円高・ドル安につれて小幅安）→ 横ばい。中国の11月物価指標（12/9 10:30）は対象時刻の後のため、補正なし。",
+  "BTC-JPY": "AI株安と現物ETFからの週間18億ドルの資金流出で4日に約15%急落した後、週末に反発した。8日は米ハイテク株先物の反発とともに小幅高 → 不安定な横ばい。FOMC（対象時刻より前）の結果待ちのため補正せず、シナリオで扱う。",
+  "WTI原油": "供給過剰観測で4営業日続落した後、ホルムズ海峡付近のタンカー攻撃を受けて8日夕方に一時82ドル台まで反発し、その後は81ドル台後半で推移している → 上下に振れやすい横ばい。EIA在庫（12/10 0:30）とFOMCは結果待ちのため補正なし。",
+  "金": "FOMCの0.25%利上げはほぼ織り込み済みで、米10年金利が5%前後でも3週間ぶりの高値圏を保っている → 横ばい〜やや上向き。対象時刻（清算 12/10 3:30）はFOMC声明より前のため、補正なし。",
+  "ダウ平均": "エヌビディアとテスラ（スペースXとの合併協議打ち切り）の下落で2日続落したが、エヌビディアの報告書提出方針を受けて8日のダウ先物は+0.3%程度 → 横ばい〜戻り。FOMC声明（12/10 4時）は対象時刻（12/10 6時）より前に出るため、タカ派・ハト派のシナリオで扱い補正しない。",
+  "NASDAQ": "エヌビディアが延期していた四半期報告書を12/9に提出する方針と伝わり、同社株は時間外で2%超、ナスダック100先物は+0.7%程度上昇 → 戻り方向。ただし報告書の中身とFOMCの結果待ちのため補正せず、シナリオで扱う。"
+ },
+ "reasons": {
+  "日経平均": "4日・7日は米国のAI・半導体株安を受けて続落したが、8日は東京エレクトロンが5%超上げ、日中の1,014円安から388円高に切り返した。エヌビディアが延期していた四半期報告書を12/9に提出する方針と伝わり、米ハイテク株先物が反発したのは8日の東京時間中で、その分は8日の終値に入っている。東京の大引け（15:30）以降、ダウ・ナスダック100の先物はほぼ変わらず、米10年金利はやや上昇、ドルは小幅高。今夜の米国立会で半導体株の戻りが続くかが9日の寄り付きを左右し、FOMCの結果（12/10 4時）は9日の大引けより後になる。",
+  "TOPIX": "8日は日経平均が0.65%上げたのに対しTOPIXは0.01%高にとどまり、NT倍率は15.4倍に上昇した。上昇は半導体など一部の値がさ株に集中し、銀行・内需株は日米の利上げ観測の間で方向感を欠いた。東京の大引け後は米10年金利がやや上がっており、銀行株には追い風になりやすい。日銀の12月利上げ（1.50%へ）は約95%織り込まれており、9日の大引けまでに国内で大きな予定はない。",
+  "USD-JPY": "米10年金利は5%前後と高く、FOMCは0.25%の利上げがほぼ確実視されている。一方、日銀も12/18の会合で1.50%への利上げが有力視され、金利差拡大の期待は限定的。政府・日銀は2026年に160円を超えた場面で2度介入しており、160円台後半では当局のけん制が強まりやすい。対象時刻はFOMC前の12/9朝9時で、今夜の米株・米金利の動きが主な変動要因になる。",
+  "EUR-JPY": "ユーロ圏の11月HICPは3.7%と10月の4.0%から鈍化し、コアやサービス価格の伸びも鈍った。ECBは12/17の理事会で利上げが有力だが、その後は据え置くとの見方があり、ユーロの上値を抑えている。8日の欧州時間はドル高でユーロドルが1.08ドル台半ばに下げ、ユーロ円も174円台前半で小幅安となっている。",
+  "CNY-JPY": "人民元は対ドルで6.66〜6.67元の狭い範囲で推移しており、人民元円の値動きはほぼドル円の動きで決まる。中国は今週、11月の貿易統計（12/8）と物価指標（12/9 10:30）を発表するが、物価指標は対象時刻（12/9 9時）の後になる。目立った人民元固有の材料はない。",
+  "BTC-JPY": "12/4にAI関連株安と連動して約15%急落し、週末には一時4万1千ドルを割り込んだ。現物ビットコインETFは前週に18億ドルの純流出（過去2番目の規模）となったが、7日は流出入の集計が割れている。今週はFOMC（12/10 4時）とブロードコム決算（12/10 6時頃）がいずれも対象時刻（12/10 9時）の前にあり、ハイテク株との連動を通じて振れやすい。",
+  "WTI原油": "世界的な供給過剰への警戒から12/7まで4営業日続落した。8日はホルムズ海峡付近のタンカー攻撃を受けて日本時間夕方に一時82ドル台まで反発したが、その後は81ドル台後半に押し戻された。海峡の輸送量は平常の約5割にとどまるとの報道もあり、リスクプレミアムが残る。12/9 6:30のAPI、12/10 0:30のEIA在庫統計、FOMC（清算の30分前）が対象時刻（12/10 4:30）までの材料。",
+  "金": "FOMCでの利上げはほぼ織り込み済みで、利上げ観測による売り圧力は一巡している。米10年金利が5%前後と高い一方で、AI株安やBTC急落など市場の不安定さが下支えになり、3週間ぶりの高値圏にある。清算値（12/10 3:30）はFOMC声明（4:00）の前に決まるため、声明の内容は対象の値に入らない。ただし、声明前のポジション調整には注意が要る。",
+  "ダウ平均": "7日は0.67%安の50,420ドルで2日続落した。エヌビディアの報告書提出延期とテスラの合併協議打ち切りが重荷になったが、8日は報告書の提出方針を受けて先物が持ち直している。12/9は14時（日本時間12/10 4時）にFOMC声明と経済見通しが出て、その2時間後に引ける。利上げ自体は織り込み済みで、ドットチャート（2027年の利上げ回数）と議長会見が焦点。",
+  "NASDAQ": "SOXは4日に6.6%、7日に4.0%下げ、ナスダック総合は2日で約3.9%下落した。エヌビディアは内部統制の重大な不備を理由に四半期報告書の提出を延期していたが、財務チームが12/9に提出を終える方針を示し、同社株は時間外で2%超上昇した。報告書の中身、フアンCEOの非公開証言（12/10）、FOMCのタカ派サプライズが下振れ要因として残る。"
+ },
+ "events": [
+  [
+   "12/08 23:30〜12/09 06:00",
+   "米国株の立会（エヌビディア関連の報道・半導体株の戻りに注目）",
+   "米株先物は8日アジア時間に小幅高（S&P +0.3%前後、ナスダック100 +0.7%前後）",
+   "全10指標（日経・TOPIX・為替の 12/9 値にも波及）"
+  ],
+  [
+   "12/09 06:30",
+   "API 週間原油在庫（12/8 16:30 ET）",
+   "—",
+   "WTI・金・ダウ・NASDAQ・BTC（為替にもわずかに）（定例）"
+  ],
+  [
+   "12/09 10:30",
+   "中国 11月 CPI・PPI",
+   "CPI 前年比 +0.6%（前回 +0.7%）。PPI は 12/10 発表とする予定表もある",
+   "日経・TOPIX・BTC・WTI・金・ダウ・NASDAQ（為替3種（対象 12/9 9:00）は対象時刻の後）"
+  ],
+  [
+   "12/10 00:30",
+   "EIA 週間原油在庫（12/9 10:30 ET）",
+   "—",
+   "WTI・金・ダウ・NASDAQ・BTC（定例）"
+  ],
+  [
+   "12/10 04:00",
+   "FOMC 政策金利・経済見通し（ドットチャート）、04:30 議長会見",
+   "+0.25% で 4.00〜4.25%（CME FedWatch 約95%）。0.5% の確率は約5〜9%",
+   "WTI（清算 4:30）・ダウ・NASDAQ（引け 6:00）・BTC（12/10 9:00）（金（清算 3:30）・為替・日経・TOPIX は対象時刻の後）"
+  ],
+  [
+   "12/9（時刻未定）",
+   "エヌビディア 四半期報告書（10-Q）の提出予定",
+   "延期していた報告書を12/9に提出する方針（同社株は時間外で2%超上昇）",
+   "ダウ・NASDAQ・BTC（提出時刻によっては WTI・金も）。日経・TOPIX・為替は対象時刻の後"
+  ],
+  [
+   "12/10 06:00頃",
+   "ブロードコム 8〜10月期決算（12/9 引け後）",
+   "EPS 3.82ドル、売上高 約348億ドル（うち AI 半導体 217億ドル、会社見通し）",
+   "BTC のみ（ダウ・NASDAQ の 12/9 終値の後）"
+  ],
+  [
+   "（参考）12/10 22:30",
+   "米 11月 CPI",
+   "前年比 3.7%、コア 2.9%",
+   "なし（全指標の対象時刻の後）"
+  ],
+  [
+   "（参考）12/10〜12/18",
+   "フアンCEOの非公開証言（12/10）、米政府資金の期限（12/11）、ECB理事会（12/17）、日銀会合（12/17〜18）",
+   "ECB・日銀とも利上げが有力（日銀は 1.50% へ、約95%織り込み）",
+   "なし（為替の水準感には影響）"
+  ]
+ ],
+ "checks": [
+  [
+   "シートとの照合",
+   "授業の「経済指標.xlsx」の添付なし → Yahoo の値を使用（全セル照合は未実施）"
+  ],
+  [
+   "日経平均 12/8 終値",
+   "Yahoo 60,012.33 とフィスコ記事 60,012.33 が一致。12/7 終値 59,623.36 も日経新聞の記事と一致"
+  ],
+  [
+   "日経・TOPIXに入れる米国の変化",
+   "東京の大引け（12/8 15:30）以降の変化だけを使う（東京時間中の先物の動きは終値に入っているため除外）。15:30→18:40：ダウ先物 +0.03%、ナスダック100先物 −0.03%、ドル指数 +0.14%、米10年国債先物 −0.15%（利回り約+2bp相当）、S&P500先物 +0.11%。^TNX・^VIX は東京時間に更新されないため、国債先物・S&P500先物の変化から推定"
+  ],
+  [
+   "CME日経先物との比較",
+   "NIY=F（円建て）は 15:30 の 59,930 → 18:40 の 59,770（−0.27%）。現物換算では約 59,850 で、提出値よりやや弱い"
+  ],
+  [
+   "TOPIX",
+   "Yahoo に指数がないため、12/8 終値 3,893.24（前日比 +0.36、前日終値 3,892.88）をフィスコ記事で確認して config に入力"
+  ],
+  [
+   "米国株 12/7 終値",
+   "Yahoo ダウ 50,420.61・NASDAQ 23,826.04。報道ではダウ 50,431.01 とする記事もある（差 0.02%）"
+  ],
+  [
+   "為替の日付",
+   "Yahoo 為替日足の終値は 00:00 GMT（日本時間9時）の値。完了した足は1時間足始値と一致（USD-JPY 12/3・12/4）。予測対象は 12/9 9:00 JST の値"
+  ],
+  [
+   "WTI の限月",
+   "CL=F は 2027年1月限（CLF27、取引最終日 12/21 = 25日が休日のため4営業日前、あと9営業日）。対象日 12/9 は限月交代の前。次の限月 CLG27 は約0.9ドル安（逆ざや）"
+  ],
+  [
+   "金の限月",
+   "GC=F は 2027年2月限（GCG27）を指している。12月限（GCZ26）は受渡月"
+  ],
+  [
+   "取引中の足の日付",
+   "同じ日付の重複足はなし（daily() は先頭の確定値を採用）"
+  ],
+  [
+   "1306.T の異常値",
+   "価格が1/10で記録された 2026-03-30・2026-03-31 の2日分を ×10 で補正"
+  ],
+  [
+   "前回の答え合わせ",
+   "claude/forecast_runs/ に前回の results2.json がないため未実施（今回から保存を開始）"
+  ]
+ ],
+ "sources": [
+  [
+   "日経平均・TOPIX 12/8 終値、東京エレクトロンの反発：フィスコ（Investing.com）「日経平均大引け：前日比388.97円高の60012.33円」",
+   "https://jp.investing.com/news/forex-news/article-1782351"
+  ],
+  [
+   "同上：メディアIR「大引け、日経平均は388円高と3日ぶり反発、1100円近い下落を乗り越え6万円台回復」",
+   "https://www.media-ir.com/news/?p=190756"
+  ],
+  [
+   "日経平均 12/7 終値：日本経済新聞「日経平均大引け 続落 321円安の5万9623円」",
+   "https://www.nikkei.com/article/DGXZQOFL074W80X01C26A2000000/"
+  ],
+  [
+   "米国株 12/7（エヌビディア・テスラ安）：Invezz「Nasdaq closes 1.5% lower as Nvidia and Tesla lead selloff ahead of Fed rate decision」",
+   "https://invezz.com/au/news/2026/12/07/nasdaq-closes-15percent-lower-as-nvidia-and-tesla-lead-selloff-ahead-of-fed-rate-decision/"
+  ],
+  [
+   "同上（FOMC・CPI の日程）：Quartz「Wall Street braces for a Fed hike Wednesday as Tesla and Nvidia drag tech lower」",
+   "https://qz.com/wall-street-fed-hike-tesla-nvidia-tech-120726"
+  ],
+  [
+   "米株先物 12/8：CNBC「Stock futures rise after S&P 500 posts back-to-back losses due to tech sell-off」",
+   "https://www.cnbc.com/2026/12/07/stock-market-today-live-updates.html"
+  ],
+  [
+   "米国株 12/4（エヌビディア主導の下落）：Business Today「Wall Street slides as Nvidia fuels fresh AI concerns」",
+   "https://businesstoday.com.my/2026/12/05/wall-street-slides-as-nvidia-fuels-fresh-ai-concerns"
+  ],
+  [
+   "FOMC の市場予想（利上げ確率）：CNBC「Fed interest rate hike December 2026: What borrowers should know」",
+   "https://www.cnbc.com/2026/12/07/fed-december-interest-rate-hike-borrowers.html"
+  ],
+  [
+   "FOMC の焦点（ドットチャート）：Morningstar「What to Expect from the Fed’s Last Meeting of 2026」",
+   "https://www.morningstar.com/economy/what-expect-feds-last-meeting-2026"
+  ],
+  [
+   "FOMC の焦点（1月・ドット）：FX Broker Trust「Fed Preview: Hike Priced In, Focus on January and Dots」",
+   "https://www.fxbrokertrust.com/insights/fed-preview-hike-priced-in-focus-on-january-and-dots"
+  ],
+  [
+   "今週の予定（FOMC・CPI・ブロードコム）：Investing.com「Fed decision and CPI: key economic events for the week of Dec 8–11, 2026」",
+   "https://investing.com/news/stock-market-news/fed-decision-and-cpi-key-economic-events-for-the-week-of-dec-811-2026-93CH-5071731"
+  ],
+  [
+   "同上（ブロードコムの市場予想・政府資金の期限）：Regards of Wall Street「Stock Market Week Ahead (Dec 7-11)」",
+   "https://www.regardsofwallstreet.com/news/stock-market-week-ahead-december-7-2026"
+  ],
+  [
+   "中国の貿易統計・物価指標の日程と予想：鉅亨網「本週操盤筆記：Fed升息在即、澳紐瑞加利率決議、中國出口與CPI」",
+   "https://news.cnyes.com/news/id/6681400"
+  ],
+  [
+   "ドル円（160円台のもみ合い・日銀12月利上げ観測・介入警戒）：BigGo ファイナンス「ドル円160円台前半でもみ合い、FOMC控え神経質」",
+   "https://finance.biggo.jp/news/9163ad67-6f61-4a63-bb9d-af37f1a8d6f6"
+  ],
+  [
+   "ドル円（2026年の介入）：OANDA「ドル円が約4か月ぶりの160円台後半、為替介入はあるか」",
+   "https://www.oanda.jp/lab-education/market_news/20261202_usdjpy_160_intervention/"
+  ],
+  [
+   "ドル円（日銀の利上げ予告と円）：日本経済新聞「日銀『利上げ予告』も動かぬ円 160円占う投機、焦点は当局けん制」",
+   "https://www.nikkei.com/article/DGXZQOUB0110C0R01C26A2000000/"
+  ],
+  [
+   "ユーロ円（12/8 の動き）：OANDA「ユーロ円見通し｜174円台前半で小動き」",
+   "https://www.oanda.jp/lab-education/market_news/report_eurjpy_20261208/"
+  ],
+  [
+   "ECB（来年は据え置きの可能性）：みんかぶ「ECB、来年は政策金利を据え置く可能性＝NY為替」",
+   "https://fx.minkabu.jp/news/386440"
+  ],
+  [
+   "ユーロ圏 11月 HICP：OANDA「【ユーロ圏HICP】11月は3.7%に鈍化」",
+   "https://www.oanda.jp/lab-education/market_news/ezhicp-nov-2026-review/"
+  ],
+  [
+   "ユーロドル（FOMC 前で動きづらい）：外為どっとコム「ロンドン為替見通し＝ユーロドル、本日からのFOMCを控えて動きづらい展開か」",
+   "https://www.gaitame.com/media/entry/2026/12/08/134115"
+  ],
+  [
+   "BTC（ETF の週間流出）：The Block「Spot bitcoin ETFs shed $1.8 billion in second-largest weekly outflow on record」",
+   "https://www.theblock.co/news/markets/2026-12-07-spot-bitcoin-etfs-second-largest-weekly-outflow-450864"
+  ],
+  [
+   "BTC（急落後の反発）：Cryptoticker「Crypto market December 7, 2026」",
+   "https://cryptoticker.io/en/crypto-market-december-7-2026/"
+  ],
+  [
+   "WTI（4日続落・供給過剰・ホルムズ海峡）：HDFC Sky「Oil Prices Today: WTI Falls to $81, Brent to $89.4」",
+   "https://hdfcsky.com/news/brent-crude-oil-price-today-december-8-2026-brent-slips-below-90-as-supply-glut-looms"
+  ],
+  [
+   "WTI（供給過剰懸念）：FXEmpire「Oil Price Forecast: WTI and Brent Fall as Oversupply Fears Grow」",
+   "https://fxempire.com/forecasts/article/oil-price-forecast-wti-and-brent-fall-as-oversupply-fears-grow-1650526"
+  ],
+  [
+   "金（利上げ織り込み・3週間ぶり高値圏）：FinScans「Gold Slips from Three-Week High as Markets Price in 25bp Fed Rate Hike」",
+   "https://finscans.com/news/2026/12/08/gold-slips-from-three-week-high-as-markets-price-in-25bp"
+  ],
+  [
+   "米国の休場日（12/25）：NYSE「Holidays & Trading Hours」",
+   "https://www.nyse.com/trade/hours-calendars"
+  ],
+  [
+   "WTI（ホルムズ海峡の輸送量・タンカー攻撃）：EnergyNow「Oil Prices Rebound Nearly 2% as Fresh Tanker Attacks Renew Middle East Supply Concerns」",
+   "https://energynow.com/2026/12/oil-prices-rebound-nearly-2-as-fresh-tanker-attacks-renew-middle-east-supply-concerns/"
+  ],
+  [
+   "米株先物・エヌビディアの報告書提出方針（12/8）：TMGM「Dow Jones futures rise as AI stocks rebound ahead of Fed meeting」",
+   "https://tmgm.com/en-eu/analysis/market-news/article/dow-jones-futures-rise-as-ai-stocks-rebound-ahead-of-fed-meeting-202612080830"
+  ],
+  [
+   "欧州株（エヌビディア懸念・中銀待ち）：ADVFN「European Stocks Edge Lower as Nvidia Concerns and Central Bank Rate Decisions Remain in Focus」",
+   "https://uk.advfn.com/market-news/article/27491/european-stocks-edge-lower-as-nvidia-concerns-and-central-bank-rate-decisions-remain-in-focus-dax-cac-ftse100"
+  ]
+ ],
+ "fund_adjust": {}
+}
