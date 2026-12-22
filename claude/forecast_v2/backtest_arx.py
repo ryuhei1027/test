@@ -10,7 +10,7 @@ import json, os, sys, numpy as np, pandas as pd
 from zoneinfo import ZoneInfo
 from fclib import Data, lr, us_factors, ARX_X, get
 NY = ZoneInfo("America/New_York")
-HOURLY = ["NQ=F", "YM=F", "ES=F", "ZN=F", "DX-Y.NYB", "JPY=X"]
+HOURLY = ["NQ=F", "YM=F", "ES=F", "ZN=F", "DX-Y.NYB", "JPY=X", "NIY=F"]   # NIY=F は backtest_cme.py で使う
 if not os.path.exists("data/hourly.json"):
     json.dump({t: get(t, "range=730d&interval=1h") for t in HOURLY}, open("data/hourly.json", "w"))
 d = Data(json.load(open("data/yahoo.json"))); H = json.load(open("data/hourly.json"))

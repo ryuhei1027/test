@@ -11,6 +11,10 @@ config.json の例:
   先物・ドル指数・金利・VIXの変化（金利は ZN=F、VIX は ES=F の変化 × β で推定）。東京の閉場中の基準値は公式の終値。修正前は米国の引けからの先物の変化だけを使っていたため、
   (a) 東京の取引時間中の動き（東京の終値に織り込み済み）を二重に数える、(b) 米国の取引中は米国変数が0になる、
   (c) 翌朝の実行で前夜の米国の実現リターンが入らない、という問題があった。
+2026/12/22 修正（v2.3）: 日経平均・TOPIXの点予測を、CME日経平均先物（NIY=F、円建て）の「東京の基準時刻→現在」の変化率 n で作る。
+  日経平均 = 基準値×exp(n)、TOPIX = 基準値×exp(β n)（β = TOPIXの日経平均に対する感応度、直近500日の日次データ）。
+  従来のARXは検算（spec の arx_point）、シナリオ、NIY=F が取れないときの代替に使う。比較は backtest_cme.py。
+  config に "tokyo_model": "arx" と書くと従来のARXの予測に戻る。
 """
 import json, sys, datetime as dt, numpy as np, pandas as pd
 from zoneinfo import ZoneInfo
@@ -49,6 +53,24 @@ def tokyo_us_inputs(data, now, t0, t1, t_ref_jp, beta_sox):
                 realized={k: float(realized[k]) for k in live}, live=live, x=x)
     return x, info
 
+def sq_friday(y, m):      # 先物の限月（3・6・9・12月）の第2金曜（SQ日）
+    d = pd.Timestamp(y, m, 1); return d + pd.Timedelta(days=(4 - d.weekday()) % 7 + 7)
+
+def cme_nikkei(data, now, t_ref, upto):
+    """CME日経平均先物（NIY=F）の t_ref → 現在 の対数変化率と、TOPIXの日経平均に対する感応度β。使えないときは None と理由を返す"""
+    if not data.D.get("NIY=F") or not data.D["NIY=F"].get("m5"): return None, "NIY=F のデータがない"
+    m = data.D["NIY=F"]["m5"]; pts = [(a, c) for a, c in zip(m["timestamp"], m["indicators"]["quote"][0]["close"]) if c is not None]
+    ref = [p for p in pts if p[0] <= t_ref.timestamp() + 60]
+    if not ref or t_ref.timestamp() - ref[-1][0] > 3600: return None, "東京の基準時刻の前後1時間に NIY=F の値がない"
+    nq = data.last("NQ=F")[1].timestamp()
+    if nq - pts[-1][0] > 3 * 3600: return None, "NIY=F の最新値が3時間以上古い"
+    px = pd.DataFrame({"y": data.daily("1306.T", upto)["close"], "x": data.daily("^N225", upto)["close"]}).dropna()   # 両方ある日だけで変化率を作る
+    d = np.log(px).diff().dropna().tail(500)
+    f = lambda a: dt.datetime.fromtimestamp(a, UTC).astimezone(JST); td = pd.Timestamp(f(pts[-1][0]).date())
+    roll = td.month % 3 == 0 and abs((td - sq_friday(td.year, td.month)).days) <= 4
+    return dict(n=float(np.log(pts[-1][1] / ref[-1][1])), ref=ref[-1][1], last=pts[-1][1], ref_jst=f(ref[-1][0]).strftime("%m/%d %H:%M"),
+                last_jst=f(pts[-1][0]).strftime("%m/%d %H:%M"), beta_topix=float((d.y * d.x).sum() / (d.x ** 2).sum()), near_roll=bool(roll)), None
+
 def run(cfg, data):
     now = data.now; nowj = now.astimezone(JST); D = pd.Timestamp(cfg["target"])
     thol, uhol = set(cfg.get("tokyo_holidays", [])), set(cfg.get("us_holidays", []))
@@ -78,7 +100,7 @@ def run(cfg, data):
     us_trading = (now - us_last_bar).total_seconds() < 900
     us_close = us_last_bar + dt.timedelta(minutes=5)
     move = lambda t: (data.last(t)[0] / data.at(t, us_close) - 1) if not us_trading else 0.0
-    fut = {"YM=F": move("YM=F"), "NQ=F": move("NQ=F"), "NIY=F": move("NIY=F"),
+    fut = {"YM=F": move("YM=F"), "NQ=F": move("NQ=F"), "NIY=F": move("NIY=F") if (data.D.get("NIY=F") or {}).get("m5") else None,
            "DXY": move("DX-Y.NYB"), "TNX": (data.last("^TNX")[0] - data.at("^TNX", us_close)) if not us_trading else 0.0}
     M = aligned_returns(data, upto)
     beta_sox = float(np.polyfit(M["NASDAQ"], M["SOX"], 1)[0])
@@ -92,6 +114,8 @@ def run(cfg, data):
     t_ref_jp = now if status_tokyo == "取引中" else dt.datetime(t0.year, t0.month, t0.day, 15, 30, tzinfo=JST).astimezone(UTC)
     x_known, x_info = tokyo_us_inputs(data, now, t0, sessions[0] if sessions else t0, t_ref_jp, beta_sox)
     out["known_overnight"] = {**fut, "beta_sox": beta_sox, "us_trading": us_trading, "tokyo_inputs": x_info}
+    cme, why = cme_nikkei(data, now, t_ref_jp, upto) if cfg.get("tokyo_model", "cme") == "cme" else (None, "config で arx を指定")
+    out["known_overnight"]["cme_nikkei"] = cme or {"used": False, "reason": why}
     def ar_input(tk, base, prev_close_cfg=None):
         """ARの入力＝直近の東京セッションのリターン（取引中なら途中までの実現分）"""
         cl = data.daily(tk)["close"]
@@ -115,7 +139,9 @@ def run(cfg, data):
         w = ([rem_h / 5.5] if rem_h > 0 else []) + [1.0] * len(sessions)
         v = var(w, intraday_first=rem_h > 0)
         bt = (nk_t if status_tokyo == "取引中" else t_ref_jp) if name == "日経平均" else (now if status_tokyo == "取引中" else tt)
-        out["spec"][name] = dict(ticker=tk, base=float(base), point=float(base * np.exp(mu)), sd=float(np.sqrt(v)), q=q,
+        mu_p = mu if cme is None else cme["n"] * (1.0 if name == "日経平均" else cme["beta_topix"])
+        out["spec"][name] = dict(ticker=tk, base=float(base), point=float(base * np.exp(mu_p)), arx_point=float(base * np.exp(mu)),
+                                 method="arx" if cme is None else "cme", sd=float(np.sqrt(v)), q=q,
                                  base_time=bt.astimezone(JST).strftime("%m/%d %H:%M"), status=status_tokyo, sessions=[s.strftime("%m/%d") for s in sessions], r_today=float(r_today),
                                  mu_steps=parts, arx=m, interval=info)
     nt = out["spec"]["日経平均"]["base"] / out["spec"]["TOPIX"]["base"]
@@ -180,5 +206,9 @@ if __name__ == "__main__":
     print("基準時刻", out["now_jst"], "予測対象", out["target"])
     for k, s in out["spec"].items():
         print(f"{k:8s} 基準 {s['base']:.4f} 予測 {s['point']:.4f} σ {s['sd']*100:.2f}% q {s['q']:.2f} 区間 [{s['lo']:.4f}, {s['hi']:.4f}]")
+    c = out["known_overnight"]["cme_nikkei"]; A = {k: round(out["spec"][k]["arx_point"], 2) for k in ["日経平均", "TOPIX"]}
+    if "n" in c: print(f"CME日経先物 {c['ref']:.0f}（{c['ref_jst']}）→ {c['last']:.0f}（{c['last_jst']}） {c['n']*100:+.2f}%、TOPIXのβ {c['beta_topix']:.3f}｜検算 ARX {A}")
+    else: print("WARNING 日経・TOPIXはARXで予測（CME先物を使わない理由:", c["reason"] + "）")
+    if c.get("near_roll"): print("WARNING 日経先物の限月交代の前後。NIY=F の変化率に限月間の値差が混ざっていないか確認する")
     print("TOPIX検算（NT一定）", out["topix_check_nt"])
     for lab, row in out["scenarios"].items(): print(lab, {k: f"{v*100:+.2f}%" for k, v in row.items()})

@@ -11,6 +11,12 @@
 - 東京の閉場中は、日経平均の基準値を日足の公式終値にする。
 - 全指標の結果に `base_time`（基準時刻）を記録する。
 
+## 2026/12/22 の修正（v2.3）
+
+- 日経平均・TOPIXの点予測を、CME日経平均先物（NIY=F）の「東京の基準時刻 → 現在」の変化率で作る（日経平均は係数1、TOPIXは日経平均に対する感応度 β を掛ける）。
+- 従来のARXは、検算（`arx_point`）・シナリオ・NIY=F が取れないときの代替に使う。`config.json` に `"tokyo_model": "arx"` と書くとARXに戻る。
+- NIY=F の5分足は5日分を取得する（連休明けでも前回の大引けまで遡るため）。
+
 ## 必要なもの
 
 Python 3.10 以上と、次のパッケージ。
@@ -29,6 +35,7 @@ pip install numpy pandas scipy openpyxl
 | `review.py` | 前回の予測と実際の値の答え合わせ（notes.json を渡すと提出値の誤差も出す） |
 | `review_all.py` | 答え合わせの履歴（`forecast_runs/*_actual.json`）を全週まとめて集計 |
 | `backtest_arx.py` | 日経・TOPIXの予測精度を、米国変数の入れ方と実行時刻ごとに比べるバックテスト |
+| `backtest_cme.py` | 日経・TOPIXの点予測を、CME先物（v2.3）とARX（v2.1）で比べるバックテスト（約20秒） |
 | `config_example.json` | `model2.py` の設定例 |
 | `notes_example.json` | `build_report.py` に渡す根拠・イベント・出典の記入例 |
 | `data/` | 取得データと結果の保存先（空のまま置いておく） |
@@ -41,7 +48,7 @@ python model2.py config.json                              # 予測 → data/resu
 python build_report.py notes.json 終値予測_YYYY-MM-DD.xlsx
 python review.py 前回のresults2.json actual.json 答え合わせ.xlsx 前回のnotes.json
 python review_all.py ../forecast_runs                     # 答え合わせの履歴
-python backtest_arx.py                                    # 実行時刻ごとの精度（月1回程度）
+python backtest_cme.py                                    # 実行時刻ごとの精度（月1回程度）
 ```
 
 - `config.json` は `config_example.json` をコピーして、予測対象日・最新のTOPIX（Webで確認）・祝日を書き換える。

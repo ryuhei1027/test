@@ -36,7 +36,9 @@ for w in warn: print("WARNING", w)
 
 def method_text(n, s):
     """統計手法の列（自動）。"""
-    if "arx" in s:
+    if s.get("method") == "cme":
+        m = "CME日経先物の、東京の基準時刻からの変化率" + ("" if n == "日経平均" else "×β（TOPIXの日経平均に対する感応度）")
+    elif "arx" in s:
         m = "ARX（前夜の米国株・ドル指数・米金利・VIXの変化を反映）"
     else:
         m = "ランダムウォーク（予測値＝基準値）"
@@ -111,7 +113,8 @@ for n in ORDER:
     s = S[n]; info = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in s["interval"].items() if k != "har_coef"}
     txt = f"区間: {info}"
     if "arx" in s:
-        txt = (f"ARX係数: { {k: round(v, 4) for k, v in s['arx']['coef'].items()} }／直近1年RMSE比 {s['arx']['oos_rmse_ratio']:.3f}・"
+        head = f"点予測: {method_text(n, s)}／ARXの予測（検算）{s['arx_point']:,.2f}\n" if "arx_point" in s else ""
+        txt = head + (f"ARX係数: { {k: round(v, 4) for k, v in s['arx']['coef'].items()} }／直近1年RMSE比 {s['arx']['oos_rmse_ratio']:.3f}・"
                f"的中率 {s['arx']['oos_hit']:.1%}／入力: 当日 {s['r_today']:+.3%}、米国の既知情報 "
                f"{ {k: (round(v, 5) if isinstance(v, float) else v) for k, v in R.get('known_overnight', {}).items()} }\n" + txt)
     ws.cell(rr, 1, n); ws.cell(rr, 2, txt); rr += 1

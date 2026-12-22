@@ -30,7 +30,8 @@ def get(t, q):
 def fetch_all(path="data/yahoo.json", extra=()):
     out = {}
     for t in list(MAIN.values()) + AUX + list(extra):
-        out[t] = {"m5": get(t, "range=2d&interval=5m&includePrePost=true"), "d1": get(t, "range=6y&interval=1d")}
+        rng = "5d" if t == "NIY=F" else "2d"   # NIY=F は連休明けでも前回の東京の大引けまで遡れるように5日分（2026/12/22）
+        out[t] = {"m5": get(t, f"range={rng}&interval=5m&includePrePost=true"), "d1": get(t, "range=6y&interval=1d")}
         print(t, "ok" if out[t]["d1"] else "FAIL")
     out["_fetched_utc"] = dt.datetime.now(UTC).isoformat()
     json.dump(out, open(path, "w")); return out
